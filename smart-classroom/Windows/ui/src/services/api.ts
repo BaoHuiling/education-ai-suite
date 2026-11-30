@@ -2,6 +2,7 @@ import type { StreamEvent, StreamOptions } from './streamSimulator';
 import type { CsSearchParams, CsSearchResult } from "../components/LeftPanel/ResultSection";
 import type { SessionStage } from '../generated/pipeline';
 import type { FeatureDescriptor } from '../redux/slices/featureConfigSlice';
+import type { MetricsResponse } from '../redux/slices/resourceSlice';
 
 export type ProjectConfig = {
   name: string;
@@ -473,9 +474,15 @@ export async function uploadMindmapImage(sessionId: string, png: Blob): Promise<
   }
 }
 
-export async function getResourceMetrics(sessionId: string): Promise<any> {
+/**
+ * Resource utilization of a session, as columnar series. With the previous
+ * response's cursor, only rows recorded since are returned (`reset: false`).
+ * Resolves to null if the backend answered with an error.
+ */
+export async function getResourceMetrics(sessionId: string, cursor?: string | null): Promise<MetricsResponse | null> {
   return safeApiCall(async () => {
-    const res = await fetch(`${BASE_URL}/metrics`, {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const res = await fetch(`${BASE_URL}/metrics${query}`, {
       method: 'GET',
       headers: {
         'x-session-id': sessionId,
@@ -485,23 +492,9 @@ export async function getResourceMetrics(sessionId: string): Promise<any> {
 
     if (!res.ok) {
       console.warn(`Metrics endpoint returned ${res.status}`);
-      return {
-        cpu_utilization: [],
-        gpu_utilization: [],
-        npu_utilization: [],
-        memory: [],
-        power: []
-      };
+      return null;
     }
-
-    const text = await res.text();
-    return text ? JSON.parse(text) : {
-      cpu_utilization: [],
-      gpu_utilization: [],
-      npu_utilization: [],
-      memory: [],
-      power: []
-    };
+    return (await res.json()) as MetricsResponse;
   });
 }
 

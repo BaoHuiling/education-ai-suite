@@ -83,6 +83,7 @@ DEPRECATED - browser UI, to be removed after 2027.0.0:
 
     Services launched with -WebUI (in order):
     1. Backend (port 8000)     - Main Python pipeline service; runs in this terminal, or a detached logged process with -NoWindowsTerminal (with paddleocr if OCR enabled)
+       Metrics Manager (9095) - Resource utilization telemetry, started by the backend
     2. Content Search (9011)   - RAG, video summarization, semantic search
     3. Grading (9902 + 9012)   - Layout detection + VLM grading service (if grading.enabled)
     4. Frontend (port 5173)    - React UI in a browser tab, launched in a NEW terminal
@@ -157,8 +158,8 @@ function Stop-AllServices {
     Write-Host "========================================" -ForegroundColor Yellow
     Write-Host ""
     
-    $ports = @(8000, 9011, 9902, 9012, 5173)
-    $portNames = @{ 8000 = "Backend"; 9011 = "Content Search"; 9902 = "Layout Detection"; 9012 = "Grading"; 5173 = "Frontend" }
+    $ports = @(8000, 9095, 9011, 9902, 9012, 5173)
+    $portNames = @{ 8000 = "Backend"; 9095 = "Metrics Manager"; 9011 = "Content Search"; 9902 = "Layout Detection"; 9012 = "Grading"; 5173 = "Frontend" }
     
     foreach ($port in $ports) {
         Write-Host "  Stopping $($portNames[$port]) (port $port)..." -ForegroundColor Yellow
@@ -251,7 +252,7 @@ function Stop-AllServices {
     Start-Sleep -Seconds 3
     
     # Verify ports are free
-    $portsToVerify = @(8000, 9011, 9090, 9900, 8001, 9990, 5173)
+    $portsToVerify = @(8000, 9095, 9011, 9090, 9900, 8001, 9990, 5173)
     foreach ($port in $portsToVerify) {
         try {
             $connection = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue

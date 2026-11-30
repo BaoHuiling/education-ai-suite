@@ -8,34 +8,30 @@ import '../../assets/css/MonitoringPausedBanner.css';
 import '../../assets/css/ResourceUtilization.css';
 import { useTranslation } from 'react-i18next';
 import { useAppSelector } from '../../redux/hooks';
+import type { Columns, SourceKey } from '../../redux/slices/resourceSlice';
 import { useResourceMetricTimer } from '../../hooks/useResourceMetricTimer';
 import { getPlatformInfo } from '../../services/api';
 import MonitoringPausedBanner from '../common/MonitoringPausedBanner';
 Chart.register(...registerables);
 
 // ---------------------------------------------------------------------------
-// Backend row layouts. Every /metrics row is [isoTimestamp, ...numeric columns]
-// (see monitoring/monitor.py: monitor_logs).
+// Backend series are columnar: `t` (epoch ms) plus parallel value columns
+// (see monitoring/monitor.py: SOURCES). A Span is a [start, end) index range
+// of one source, so windows are taken without copying.
 // ---------------------------------------------------------------------------
-type MetricRow = (string | number)[];
+interface Span { cols: Columns; start: number; end: number }
 
-const COL = {
-  value: 1, // cpu / npu / power
-  mem: { totalGb: 1, availableGb: 2, usedGb: 3, percent: 4 },
-  gpu: { sharedMb: 3, d3: 4, encode: 5, decode: 6, processing: 7, copy: 8, compute: 9 },
-};
+type Extractor = (cols: Columns, i: number) => number;
+const col = (name: string): Extractor => (cols, i) => Number(cols[name]?.[i]) || 0;
 
-const num = (row: MetricRow, col: number) => Number(row[col]) || 0;
-
-interface Sample { t: number; row: MetricRow }
-
-const parseRows = (rows: MetricRow[] | undefined): Sample[] => {
-  const out: Sample[] = [];
-  for (const row of rows ?? []) {
-    const t = row?.[0] ? Date.parse(String(row[0])) : NaN;
-    if (!Number.isNaN(t)) out.push({ t, row });
+/** First index whose time is >= x (t is ascending). */
+const lowerBound = (t: number[], x: number) => {
+  let lo = 0, hi = t.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (t[mid] < x) lo = mid + 1; else hi = mid;
   }
-  return out;
+  return lo;
 };
 
 // ---------------------------------------------------------------------------
@@ -48,24 +44,24 @@ const BUCKET_STEPS_S = [2, 4, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 const pickBucketMs = (spanMs: number) =>
   (BUCKET_STEPS_S.find(s => spanMs / (s * 1000) <= MAX_POINTS) ?? BUCKET_STEPS_S[BUCKET_STEPS_S.length - 1]) * 1000;
 
-type Extractor = (row: MetricRow) => number;
 interface Point { x: number; y: number }
 
-const bucketSeries = (samples: Sample[], extractors: Extractor[], bucketMs: number): Point[][] => {
+const bucketSeries = ({ cols, start, end }: Span, extractors: Extractor[], bucketMs: number): Point[][] => {
   const out: Point[][] = extractors.map(() => []);
   let key = NaN, tSum = 0, n = 0;
   let sums: number[] = [];
   const flush = () => {
-    if (n) sums.forEach((s, i) => out[i].push({ x: tSum / n, y: s / n }));
+    if (n) sums.forEach((s, j) => out[j].push({ x: tSum / n, y: s / n }));
   };
-  for (const { t, row } of samples) {
+  for (let i = start; i < end; i++) {
+    const t = cols.t[i];
     const k = Math.floor(t / bucketMs);
     if (k !== key) {
       flush();
       key = k; tSum = 0; n = 0;
       sums = extractors.map(() => 0);
     }
-    extractors.forEach((f, i) => { sums[i] += f(row); });
+    extractors.forEach((f, j) => { sums[j] += f(cols, i); });
     tSum += t; n++;
   }
   flush();
@@ -74,11 +70,11 @@ const bucketSeries = (samples: Sample[], extractors: Extractor[], bucketMs: numb
 
 interface Stats { current: number; average: number; peak: number }
 
-const statsOf = (samples: Sample[], f: Extractor): Stats | null => {
-  if (!samples.length) return null;
+const statsOf = ({ cols, start, end }: Span, f: Extractor): Stats | null => {
+  if (end <= start) return null;
   let sum = 0, peak = -Infinity;
-  for (const s of samples) { const v = f(s.row); sum += v; peak = Math.max(peak, v); }
-  return { current: f(samples[samples.length - 1].row), average: sum / samples.length, peak };
+  for (let i = start; i < end; i++) { const v = f(cols, i); sum += v; peak = Math.max(peak, v); }
+  return { current: f(cols, end - 1), average: sum / (end - start), peak };
 };
 
 /** Round up to an axis maximum whose half is also a round number. */
@@ -92,25 +88,26 @@ const niceCeil = (v: number) => {
 // Metric definitions
 // ---------------------------------------------------------------------------
 type MetricKey = 'cpu' | 'gpu' | 'npu' | 'memory' | 'power';
-type SourceKey = 'cpu_utilization' | 'gpu_utilization' | 'npu_utilization' | 'memory' | 'power';
 
-const gpuEngineCols = Object.values(COL.gpu).filter(c => c !== COL.gpu.sharedMb);
+const GPU_ENGINE_COLS = ['3d', 'video_encode', 'video_decode', 'video_processing', 'copy', 'compute'].map(col);
+const value = col('value');
 
 const METRICS: Record<MetricKey, { source: SourceKey; color: string; value: Extractor }> = {
-  cpu:    { source: 'cpu_utilization', color: '#0071c5', value: r => num(r, COL.value) },
+  cpu:    { source: 'cpu_utilization', color: '#0071c5', value },
   // Overall GPU % = busiest engine.
-  gpu:    { source: 'gpu_utilization', color: '#0071c5', value: r => Math.max(...gpuEngineCols.map(c => num(r, c))) },
-  npu:    { source: 'npu_utilization', color: '#e96115', value: r => num(r, COL.value) },
-  memory: { source: 'memory',          color: '#8f5da2', value: r => num(r, COL.mem.percent) },
-  power:  { source: 'power',           color: '#548b18', value: r => num(r, COL.value) },
+  gpu:    { source: 'gpu_utilization', color: '#0071c5', value: (c, i) => Math.max(...GPU_ENGINE_COLS.map(f => f(c, i))) },
+  npu:    { source: 'npu_utilization', color: '#e96115', value },
+  memory: { source: 'memory',          color: '#8f5da2', value: col('percent') },
+  power:  { source: 'power',           color: '#548b18', value },
 };
 const METRIC_ORDER: MetricKey[] = ['cpu', 'gpu', 'npu', 'memory', 'power'];
+const SOURCE_KEYS = [...new Set(METRIC_ORDER.map(m => METRICS[m].source))];
 
 const GPU_ENGINES = [
-  { col: COL.gpu.d3, label: '3D', color: '#0071c5' },
-  { col: COL.gpu.compute, label: 'Compute', color: '#8f5da2' },
-  { col: COL.gpu.decode, label: 'Video Decode', color: '#e96115' },
-  { col: COL.gpu.processing, label: 'Video Processing', color: '#00a3a3' },
+  { col: '3d', label: '3D', color: '#0071c5' },
+  { col: 'compute', label: 'Compute', color: '#8f5da2' },
+  { col: 'video_decode', label: 'Video Decode', color: '#e96115' },
+  { col: 'video_processing', label: 'Video Processing', color: '#00a3a3' },
 ];
 
 type RangeKey = '1m' | '5m' | 'session';
@@ -258,7 +255,7 @@ const ResourceUtilizationAccordion: React.FC<ResourceUtilizationAccordionProps> 
   const { t } = useTranslation();
   const sessionId = useAppSelector(s => s.ui.sessionId);
   const monitoringPaused = useAppSelector(s => s.ui.monitoringPaused);
-  const metrics = useAppSelector(s => s.resource?.metrics);
+  const metrics = useAppSelector(s => s.resource?.series);
   const lastUpdated = useAppSelector(s => s.resource?.lastUpdated);
   const { resumeMonitoring } = useResourceMetricTimer();
 
@@ -269,39 +266,30 @@ const ResourceUtilizationAccordion: React.FC<ResourceUtilizationAccordionProps> 
     getPlatformInfo().then(setPlatform).catch(() => { /* device names are optional */ });
   }, []);
 
-  // Parse each source once per poll.
-  const parsed = useMemo(() => {
-    const out = {} as Record<SourceKey, Sample[]>;
-    for (const m of METRIC_ORDER) {
-      const src = METRICS[m].source;
-      out[src] = parseRows(metrics?.[src] as MetricRow[] | undefined);
-    }
-    return out;
-  }, [metrics]);
-
   // Shared time window, anchored to the newest sample (not "now"), so the
   // last minute stays visible after monitoring stops.
   const view = useMemo(() => {
-    const all = Object.values(parsed).filter(s => s.length);
-    if (!all.length) return null;
-    const latest = Math.max(...all.map(s => s[s.length - 1].t));
-    const earliest = Math.min(...all.map(s => s[0].t));
+    const times = SOURCE_KEYS.map(k => metrics?.[k]?.t ?? []).filter(t => t.length);
+    if (!times.length) return null;
+    const latest = Math.max(...times.map(t => t[t.length - 1]));
+    const earliest = Math.min(...times.map(t => t[0]));
     const spanMs = range === 'session' ? Math.max(latest - earliest, 60_000) : RANGE_MS[range];
     const xMin = latest - spanMs;
     const bucketMs = pickBucketMs(spanMs);
     // windowed: samples inside the range (for stats).
     // plotted: same plus one lead-in sample before the range, so the line
     // reaches the left edge instead of starting a few pixels in.
-    const windowed = {} as Record<SourceKey, Sample[]>;
-    const plotted = {} as Record<SourceKey, Sample[]>;
-    for (const [k, s] of Object.entries(parsed) as [SourceKey, Sample[]][]) {
-      let i = s.findIndex(x => x.t >= xMin);
-      if (i < 0) i = s.length;
-      windowed[k] = s.slice(i);
-      plotted[k] = s.slice(Math.max(0, i - 1));
+    const windowed = {} as Record<SourceKey, Span>;
+    const plotted = {} as Record<SourceKey, Span>;
+    for (const k of SOURCE_KEYS) {
+      const cols: Columns = metrics?.[k] ?? { t: [] };
+      const end = cols.t.length;
+      const i = lowerBound(cols.t, xMin);
+      windowed[k] = { cols, start: i, end };
+      plotted[k] = { cols, start: Math.max(0, i - 1), end };
     }
     return { xMin, xMax: latest, bucketMs, windowed, plotted };
-  }, [parsed, range]);
+  }, [metrics, range]);
 
   const series = useMemo(() => {
     if (!view) return null;
@@ -314,7 +302,7 @@ const ResourceUtilizationAccordion: React.FC<ResourceUtilizationAccordionProps> 
 
   const gpuEngineSeries = useMemo(() => {
     if (!view) return null;
-    return bucketSeries(view.plotted.gpu_utilization, GPU_ENGINES.map(e => (r: MetricRow) => num(r, e.col)), view.bucketMs);
+    return bucketSeries(view.plotted.gpu_utilization, GPU_ENGINES.map(e => col(e.col)), view.bucketMs);
   }, [view]);
 
   const stats = useMemo(() => {
@@ -325,12 +313,14 @@ const ResourceUtilizationAccordion: React.FC<ResourceUtilizationAccordionProps> 
     return out;
   }, [view]);
 
-  const lastRow = (src: SourceKey) => {
-    const rows = view?.windowed[src] ?? [];
-    return rows.length ? rows[rows.length - 1].row : null;
+  /** Reads column `name` of the newest in-range sample of `src`, or null. */
+  const lastOf = (src: SourceKey) => {
+    const span = view?.windowed[src];
+    if (!span || span.end <= span.start) return null;
+    return (name: string) => col(name)(span.cols, span.end - 1);
   };
-  const lastMem = lastRow('memory');
-  const lastGpu = lastRow('gpu_utilization');
+  const lastMem = lastOf('memory');
+  const lastGpu = lastOf('gpu_utilization');
 
   const powerYMax = niceCeil(Math.max(10, (stats.power?.peak ?? 0) * 1.1));
 
@@ -401,7 +391,7 @@ const ResourceUtilizationAccordion: React.FC<ResourceUtilizationAccordionProps> 
           format: fmtPct, tick: pctTick, yMax: pctYMax(...gpuEngineSeries),
           chartSeries: GPU_ENGINES.map((e, i) => ({ label: e.label, color: e.color, points: gpuEngineSeries[i] })),
           meta: lastGpu && (
-            <span>{tr('sharedMemory', 'Shared mem')} <b>{fmtGb(num(lastGpu, COL.gpu.sharedMb) / 1024)}</b></span>
+            <span>{tr('sharedMemory', 'Shared mem')} <b>{fmtGb(lastGpu('shared_mb') / 1024)}</b></span>
           ),
           legend: (
             <ul className="ru-legend">
@@ -409,7 +399,7 @@ const ResourceUtilizationAccordion: React.FC<ResourceUtilizationAccordionProps> 
                 <li key={e.col}>
                   <i style={{ background: e.color }} />
                   {e.label}
-                  <b>{lastGpu ? fmtPct(num(lastGpu, e.col)) : dash}</b>
+                  <b>{lastGpu ? fmtPct(lastGpu(e.col)) : dash}</b>
                 </li>
               ))}
             </ul>
@@ -430,7 +420,7 @@ const ResourceUtilizationAccordion: React.FC<ResourceUtilizationAccordionProps> 
           meta: lastMem && (
             <span>
               {tr('used', 'Used')}{' '}
-              <b>{num(lastMem, COL.mem.usedGb).toFixed(1)} / {fmtGb(num(lastMem, COL.mem.totalGb))}</b>
+              <b>{lastMem('used_gb').toFixed(1)} / {fmtGb(lastMem('total_gb'))}</b>
             </span>
           ),
         })}

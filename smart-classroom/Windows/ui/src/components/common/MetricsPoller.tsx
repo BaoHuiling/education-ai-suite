@@ -1,8 +1,9 @@
-// ...existing code...
 import { useEffect, useRef } from "react";
+import { useStore } from "react-redux";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
+import type { RootState } from "../../redux/store";
 import { getResourceMetrics } from "../../services/api";
-import { setMetrics } from "../../redux/slices/resourceSlice";
+import { applyMetrics } from "../../redux/slices/resourceSlice";
 
 const POLL_MS = 3000;
 
@@ -14,6 +15,7 @@ const MetricsPoller: React.FC = () => {
   const summaryStatus = useAppSelector(s => s.summary.status);
   const monitoringPaused = useAppSelector(s => s.ui.monitoringPaused);
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
 
   const timeoutRef = useRef<number | null>(null);
   const finalFetchDoneRef = useRef(false);
@@ -34,6 +36,20 @@ const MetricsPoller: React.FC = () => {
       return; // keep previous metrics visible
     }
 
+    let cancelled = false;
+
+    // Ask only for rows newer than what we hold for this session; the first
+    // request of a session (no cursor) returns its whole history.
+    const fetchMetrics = async () => {
+      const held = store.getState().resource;
+      const cursor = held.sessionId === effectiveSessionId ? held.cursor : null;
+      const response = await getResourceMetrics(effectiveSessionId, cursor);
+      // Drop answers that land after the user moved on to another session.
+      if (response && store.getState().ui.sessionId === effectiveSessionId) {
+        dispatch(applyMetrics({ sessionId: effectiveSessionId, requestCursor: cursor, response }));
+      }
+    };
+
     // Stop polling when monitoring has been paused by the duration timer
     if (monitoringPaused) {
       if (timeoutRef.current) { clearTimeout(timeoutRef.current); timeoutRef.current = null; }
@@ -44,20 +60,19 @@ const MetricsPoller: React.FC = () => {
       if (timeoutRef.current) { clearTimeout(timeoutRef.current); timeoutRef.current = null; }
       if (!finalFetchDoneRef.current) {
         (async () => {
-          try { dispatch(setMetrics(await getResourceMetrics(effectiveSessionId))); } catch {}
+          try { await fetchMetrics(); } catch { /* best effort: keep what is shown */ }
           finally { finalFetchDoneRef.current = true; }
         })();
       }
-      return; 
+      return;
     }
 
     const shouldPoll = monitoringActive || aiProcessing || csProcessing || summaryStatus === 'streaming';
     if (!shouldPoll) return;
 
-    let cancelled = false;
     const poll = async () => {
       if (cancelled) return;
-      try { dispatch(setMetrics(await getResourceMetrics(effectiveSessionId))); } catch (e) { console.warn('Metrics poll error:', e); }
+      try { await fetchMetrics(); } catch (e) { console.warn('Metrics poll error:', e); }
       finally { if (!cancelled) timeoutRef.current = window.setTimeout(poll, POLL_MS); }
     };
     poll();
@@ -66,7 +81,7 @@ const MetricsPoller: React.FC = () => {
       cancelled = true;
       if (timeoutRef.current) { clearTimeout(timeoutRef.current); timeoutRef.current = null; }
     };
-  }, [sessionId, aiProcessing, csProcessing, monitoringActive, summaryStatus, monitoringPaused, dispatch]);
+  }, [sessionId, aiProcessing, csProcessing, monitoringActive, summaryStatus, monitoringPaused, dispatch, store]);
 
   return null;
 };

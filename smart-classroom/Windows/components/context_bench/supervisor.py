@@ -77,7 +77,7 @@ def _read_mem(include_gpu: bool = True) -> dict:
     gpu_gb = None
     if include_gpu:
         try:
-            from monitoring.scripts.windows.collect_gpu import get_gpu_memory_total
+            from metrics_manager.collectors.gpu import get_gpu_memory_total
 
             used_mb = get_gpu_memory_total()[0]
             if used_mb is not None:

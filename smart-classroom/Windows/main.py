@@ -40,6 +40,13 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Resource-utilization telemetry runs in its own process (metrics_manager);
+    # start it first so it is sampling by the time a session begins.
+    from monitoring import monitor
+    try:
+        monitor.start_service()
+    except Exception:
+        logger.exception("Could not start the metrics service; resource utilization will be empty.")
     startup(app)
     from utils.session_store import SessionStore
     SessionStore.recover_after_restart()
@@ -53,6 +60,8 @@ async def lifespan(app: FastAPI):
     from model_manager import ModelManager
     logger.info("Shutdown: draining capabilities and releasing devices...")
     ModelManager.instance().shutdown()
+    from monitoring import metrics_service
+    metrics_service.stop()
 
 
 app = FastAPI(lifespan=lifespan)

@@ -18,6 +18,12 @@ features:
 monitoring:
   logs_dir: ./monitoring/logs
   interval: 2
+  # Resource-utilization service with a metrics-manager compatible API
+  # (python -m metrics_manager). Leave url empty to have the backend start it
+  # on `port`; set url to use one that is already running instead.
+  metrics_manager:
+    url: ""
+    port: 9095
 
 models:
   asr:

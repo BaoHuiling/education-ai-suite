@@ -42,6 +42,18 @@ const SERVICES = [
     description: 'FastAPI app (main.py). Starts content search, layout detection and grading.',
   },
   {
+    id: 'metrics-manager',
+    label: 'Metrics Manager',
+    port: 9095,
+    healthUrl: `http://${HOST}:9095/health`,
+    managed: false,
+    ownedBy: 'backend',
+    logTags: ['metrics_manager'],
+    // Not spawned when config.yaml points the backend at an external one.
+    enabled: () => !config.readConfig()?.monitoring?.metrics_manager?.url,
+    description: 'python -m metrics_manager, spawned by the backend. CPU/GPU/NPU/memory/power telemetry (metrics-manager API).',
+  },
+  {
     id: 'content-search',
     label: 'Content Search',
     port: 9011,

@@ -3,13 +3,13 @@ from typing import Optional
 from concurrent.futures import ThreadPoolExecutor
 from fastapi import Header, UploadFile
 from fastapi.responses import JSONResponse, FileResponse
-from fastapi import APIRouter, FastAPI, File, HTTPException, Request, status
+from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, Response, status
 from dto.transcription_dto import TranscriptionRequest
 from dto.summarizer_dto import SummaryRequest
 from dto.video_analytics_dto import VideoAnalyticsRequest
 from dto.video_metadata_dto import VideoDurationRequest
 from pipeline import Pipeline
-import json, os, time
+import gzip, json, os, time
 import subprocess, re
 from fastapi.responses import StreamingResponse
 from utils.runtime_config_loader import RuntimeConfig
@@ -18,6 +18,7 @@ from utils.session_paths import SessionPaths
 from utils.platform_info import get_platform_and_model_info
 from dto.project_settings import ProjectSettings
 from monitoring.monitor import start_monitoring, stop_monitoring, get_metrics
+from monitoring.monitor import empty_payload as empty_metrics_payload
 from dto.audiosource import AudioSource
 from components.ffmpeg import audio_preprocessing
 from utils.audio_util import save_audio_file
@@ -149,10 +150,26 @@ def start_monitoring_endpoint( x_session_id: Optional[str] = Header(None, patter
     return JSONResponse(content={"status": "success", "message": "Monitoring started"})
 
 @router.get("/metrics")
-def get_metrics_endpoint(x_session_id: Optional[str] = Header(None, pattern=PATH_SAFE_SESSION_ID)):
-    if x_session_id is None or "":
-        return ""
-    return get_metrics(str(SessionPaths.utilization_logs_dir(x_session_id)))
+def get_metrics_endpoint(
+    request: Request,
+    cursor: Optional[str] = Query(None, max_length=256),
+    x_session_id: Optional[str] = Header(None, pattern=PATH_SAFE_SESSION_ID),
+):
+    """Session resource utilization as columnar series (see monitor.get_metrics).
+
+    Pass the previous response's ``cursor`` to receive only new rows. Gzipped
+    here rather than by middleware, which would also wrap streaming responses.
+    """
+    payload = (
+        get_metrics(str(SessionPaths.utilization_logs_dir(x_session_id)), cursor)
+        if x_session_id else empty_metrics_payload()
+    )
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    headers = {"Vary": "Accept-Encoding", "Cache-Control": "no-store"}
+    if len(body) > 1024 and "gzip" in request.headers.get("accept-encoding", "").lower():
+        body = gzip.compress(body, compresslevel=5)
+        headers["Content-Encoding"] = "gzip"
+    return Response(content=body, media_type="application/json", headers=headers)
 
 @router.get("/platform-info")
 def get_platform_info():

@@ -1,14 +1,23 @@
-import os
-import re
-import csv
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+"""NPU utilization, emitted as metrics-manager's ``npu`` measurement
+(field ``utilization``, %). Not reported at all when there is no NPU."""
+
+from __future__ import annotations
+
 import ctypes
-from ctypes import wintypes
-from collections import defaultdict
-from datetime import datetime
 import logging
+import re
+import time
+from collections import defaultdict
+from ctypes import wintypes
+
 import win32pdh
 
-logging.basicConfig(level=logging.INFO)
+from ..models import Metric
+from . import HOSTNAME
+
 logger = logging.getLogger(__name__)
 
 # NPU utilization comes from the same "GPU Engine" PDH counters Task Manager
@@ -90,51 +99,39 @@ def get_npu_utilization(counter, npu_luids):
     return min(100.0, max(engine_totals.values(), default=0.0))
 
 
-def start_npu_monitoring(interval_seconds, stop_event, output_dir=None):
-    if output_dir is None:
-        output_dir = os.getcwd()
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
+class NpuCollector:
+    name = "npu"
 
-    try:
-        npu_luids = get_npu_luids()
-    except Exception as e:
-        logger.error(f"NPU detection failed: {e}")
-        return
-    if not npu_luids:
-        logger.warning("No NPU adapter found; NPU monitoring disabled.")
-        return
+    def __init__(self) -> None:
+        self._npu_luids: set[str] = set()
+        self._query = None
+        self._counter = None
 
-    npu_file = os.path.join(output_dir, "npu_metrics.csv")
-    mode = 'a' if os.path.exists(npu_file) else 'w'
+    def setup(self) -> bool:
+        self._npu_luids = get_npu_luids()
+        if not self._npu_luids:
+            return False
+        # One long-lived wildcard query: each sample is the average over the
+        # whole interval, and engines of processes that open the NPU later are
+        # picked up on the next collection.
+        self._query = win32pdh.OpenQuery()
+        self._counter = win32pdh.AddCounter(self._query, r"\GPU Engine(*)\Utilization Percentage")
+        win32pdh.CollectQueryData(self._query)
+        logger.info(f"NPU adapters: {', '.join(sorted(self._npu_luids))}")
+        return True
 
-    # One long-lived wildcard query: each sample is the average over the whole
-    # interval, and engines of processes that open the NPU later are picked up
-    # on the next collection.
-    query = win32pdh.OpenQuery()
-    try:
-        counter = win32pdh.AddCounter(query, r"\GPU Engine(*)\Utilization Percentage")
-        win32pdh.CollectQueryData(query)
-        logger.info(f"Started NPU monitoring ({', '.join(sorted(npu_luids))})")
+    def collect(self) -> list[Metric]:
+        win32pdh.CollectQueryData(self._query)
+        return [
+            Metric(
+                name="npu",
+                tags={"host": HOSTNAME},
+                fields={"utilization": float(get_npu_utilization(self._counter, self._npu_luids))},
+                timestamp=time.time_ns(),
+            )
+        ]
 
-        with open(npu_file, mode, newline='', encoding='utf-8') as file:
-            writer = csv.writer(file)
-            if mode == 'w':
-                writer.writerow(["timestamp", "total_npu_utilization"])
-                file.flush()
-
-            while not stop_event.wait(interval_seconds):
-                timestamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-                try:
-                    win32pdh.CollectQueryData(query)
-                    util = get_npu_utilization(counter, npu_luids)
-                except Exception as e:
-                    logger.error(f"NPU monitoring error: {e}")
-                    util = 0.0
-                writer.writerow([timestamp, util])
-                file.flush()
-    except Exception as e:
-        logger.error(f"Error in NPU monitoring: {e}")
-    finally:
-        win32pdh.CloseQuery(query)
-        logger.info("NPU monitoring terminated.")
+    def close(self) -> None:
+        if self._query is not None:
+            win32pdh.CloseQuery(self._query)
+            self._query = None
