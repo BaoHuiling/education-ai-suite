@@ -587,7 +587,7 @@ const FIELDS = [
     subgroup: 'textGen',
     label: 'Text generation (VLM) device',
     type: 'enum',
-    options: ['GPU', 'CPU', 'NPU'],
+    options: ['GPU', 'CPU'],
   },
   {
     path: 'models.text_gen.weight_format',

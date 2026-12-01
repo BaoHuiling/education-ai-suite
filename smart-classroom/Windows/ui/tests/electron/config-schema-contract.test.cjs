@@ -54,6 +54,13 @@ test('every config.yaml field in the schema exists in the shipped config.yaml', 
   assert.deepEqual(missing, [], `Schema fields with no scalar at that path in config.yaml: ${missing.join(', ')}`);
 });
 
+test('text generation offers only GPU and CPU while other NPU-capable features retain NPU', () => {
+  assert.deepEqual(schema.get(schema.CONFIG, 'models.text_gen.device').options, ['GPU', 'CPU']);
+  for (const fieldPath of ['models.asr.device', 'models.va.device']) {
+    assert.ok(schema.get(schema.CONFIG, fieldPath).options.includes('NPU'), fieldPath);
+  }
+});
+
 // A heuristic: the leaf key has to appear somewhere in the backend's Python.
 // It cannot prove the right node is read, but a key that was renamed or
 // dropped on the backend side stops appearing, which is the drift that matters.
