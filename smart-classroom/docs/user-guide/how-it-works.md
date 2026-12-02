@@ -87,7 +87,7 @@ Extracts text from the IFPD or whiteboard captured by the content pipeline, enab
 - **Deduplication** — Frames with fewer than 0.1% of pixels changed by more than 25 intensity units are skipped.
 - **OCR and Confidence Gating** — PaddleOCR extracts text; frames with mean confidence below threshold are dropped.
 - **Post-processing** — Near-duplicate consecutive records are merged to reduce downstream LLM token usage.
-- **Output** — Results are written as JSON-lines to `board_ocr.txt` (`{frame, source_frame, timestamp, text}`).
+- **Output** — Results are written as JSON-lines to `board_ocr.txt` (`{frame, start, end, frame_time, text}`). `start` and `end` are the video time, in seconds, over which the content was on screen; `frame_time` is the video time of the frame the text was read from. `GET /board-ocr/ocr/by-time?start=<s>&end=<s>` returns the records on screen at a moment or within a range; see the [Board OCR API Guide](../dev-guide/board-ocr/board-ocr-api.md).
 - **Summary integration** — When Board OCR has captured text for a session, the audio summarization step folds it into the AI-generated class summary as an extra **"Board / IFPD Content"** section, alongside the sections derived from the transcript. If no board text is available, the summary is unchanged.
 
 ## Content Search Pipeline
