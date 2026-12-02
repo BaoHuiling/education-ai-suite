@@ -24,7 +24,7 @@ python-multipart==0.0.32
 
 # Document ingestion (PDF/DOCX support for RAG context upload)
 python-docx==1.1.2
-pypdf==6.16.2
+pypdf==6.21.4
 
 openvino==2026.1.0
 openvino-tokenizers==2026.1.0.0
@@ -41,7 +41,7 @@ torch==2.13.0+cpu
 transformers==5.5.0
 tokenizers==0.22.2
 safetensors==0.6.2
-sentence-transformers==5.2.0
+sentence-transformers==5.6.0
 
 langchain-chroma==1.1.0
 langchain-core==1.6.1
