@@ -103,6 +103,32 @@ def combined_board_text(board: dict) -> str:
     return "\n".join(slides)
 
 
+def board_records_in_range(board: dict, start: float, end: Optional[float] = None) -> List[dict]:
+    """Cleaned records of a read_board_ocr() result that were on screen at
+    some moment in [start, end] (seconds of video time); with no ``end``, the
+    ones on screen at ``start``.
+
+    A record covers [record start, record end); one whose end is None is still
+    on screen (processing has not finished). Spans do not overlap, so a moment
+    finds at most one record, and none while the board was blank. A range
+    finds every record overlapping it, whole and in order, including one that
+    began before it. Records with no time (sessions from before frames carried
+    one) are left out.
+    """
+    from components.board_ocr.board_ocr_pipeline import clean_records
+
+    if end is None:
+        end = start
+    found = []
+    for rec in clean_records(board.get("results") or []):
+        rec_start, rec_end = rec.get("start"), rec.get("end")
+        if rec_start is None:
+            continue
+        if rec_start <= end and (rec_end is None or rec_end > start):
+            found.append(rec)
+    return found
+
+
 def read_board_ocr_with_status(session_id: Optional[str]) -> Tuple[str, str]:
     """(board_text, status) for a session; ("", "not_started") if unavailable.
 

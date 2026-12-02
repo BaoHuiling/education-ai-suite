@@ -14,9 +14,10 @@ logger = logging.getLogger(__name__)
 class BoardOCRFeature:
     """Board / content-screen OCR feature module.
 
-    Exposes two endpoints:
-      GET  /board-ocr/ocr      — raw OCR results + processing status for a session
-      POST /board-ocr/summary  — LLM-generated summary of the captured board text
+    Exposes three endpoints:
+      GET  /board-ocr/ocr          — raw OCR results + processing status for a session
+      GET  /board-ocr/ocr/by-time  — the records on screen at a video time or in a range
+      POST /board-ocr/summary      — LLM-generated summary of the captured board text
 
     Enabling this feature is the only switch: pipeline lifecycle (FrameExtractor
     + BoardOCRWorker) is driven by the VA content pipeline, which calls
@@ -46,6 +47,7 @@ class BoardOCRFeature:
             "id": self.id,
             "endpoints": {
                 "ocr": "/board-ocr/ocr",
+                "ocr_by_time": "/board-ocr/ocr/by-time",
                 "summary": "/board-ocr/summary",
             },
         }

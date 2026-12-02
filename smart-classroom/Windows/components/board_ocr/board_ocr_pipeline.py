@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from difflib import SequenceMatcher
+from fractions import Fraction
 from pathlib import Path
 from typing import Optional
 
@@ -31,6 +32,16 @@ def _board_ocr_debug() -> bool:
     return bool(getattr(board_cfg, "debug", False)) if board_cfg else False
 
 
+def _parse_frame_rate(value: str) -> Optional[Fraction]:
+    """board_ocr.frame_rate ("1/3", "1") as a positive Fraction, else None."""
+    try:
+        rate = Fraction(value)
+    except (ValueError, ZeroDivisionError):
+        logger.warning(f"Board OCR frame_rate {value!r} is not a number; frames get no time")
+        return None
+    return rate if rate > 0 else None
+
+
 # ---------------------------------------------------------------------------
 # Frame Extractor (FFmpeg + Intel QSV)
 # ---------------------------------------------------------------------------
@@ -45,6 +56,7 @@ class FrameExtractor:
         self.log_path = self.output_dir.parent / "frame_extractor.log"
         board_cfg = getattr(config, "board_ocr", None)
         self.frame_interval = str(getattr(board_cfg, "frame_rate", "1/3") or "1/3").strip()
+        self._rate = _parse_frame_rate(self.frame_interval)
 
         self._process: Optional[subprocess.Popen] = None
         self._monitor_thread: Optional[threading.Thread] = None
@@ -178,14 +190,43 @@ class FrameExtractor:
         ]
 
         output_pattern = (self.output_dir / "frame_%06d.jpg").as_posix()
+        # round=up makes output frame N the source frame at (or just before)
+        # (N - 1) / frame_rate, which frame_time() relies on. With the default
+        # round=near it would be the one just before (N - 0.5) / frame_rate.
         cmd += [
-            "-vf", f"fps={self.frame_interval},hwdownload,format=nv12",
+            "-vf", f"fps={self.frame_interval}:round=up,hwdownload,format=nv12",
             "-qscale:v", "2",
             "-update", "0",
             output_pattern,
         ]
 
         return cmd
+
+    def frame_time(self, frame_path: Path) -> Optional[float]:
+        """Seconds from the first frame of the source to the moment an
+        extracted frame shows, or None if it cannot be told.
+
+        ffmpeg numbers the frames from 1 at a constant rate, filling any stall
+        with repeats, so the file number alone gives the time. It is the same
+        clock as the source's own timestamps, i.e. the video's playback time.
+        """
+        index = self._frame_index(frame_path)
+        return None if index is None else round(float((index - 1) / self._rate), 3)
+
+    def frame_end(self, frame_path: Path) -> Optional[float]:
+        """When the frame after this one is due: until then, this frame is
+        what the source showed. None if it cannot be told."""
+        index = self._frame_index(frame_path)
+        return None if index is None else round(float(index / self._rate), 3)
+
+    def _frame_index(self, frame_path: Path) -> Optional[int]:
+        """1-based number of an extracted frame, or None without a frame rate."""
+        if self._rate is None:
+            return None
+        try:
+            return int(Path(frame_path).stem.rsplit("_", 1)[1])
+        except (IndexError, ValueError):
+            return None
 
     def _monitor(self):
         """Wait for ffmpeg to exit and report an unexpected failure.
@@ -253,6 +294,8 @@ class BoardOCRWorker:
         self._ocr = None
         self._last_kept_thumb: Optional[np.ndarray] = None
         self._frame_count = 0
+        # Video time up to which frames were seen; ends the last record.
+        self._seen_until: Optional[float] = None
         self._finalized = False
         self._finalize_lock = threading.Lock()
 
@@ -328,6 +371,11 @@ class BoardOCRWorker:
         self._last_kept_thumb = thumb
         return False
 
+    def _frame_time(self, frame_path: Path) -> Optional[float]:
+        if self._extractor is None:
+            return None
+        return self._extractor.frame_time(frame_path)
+
     def _extraction_ended(self) -> bool:
         """True once the ffmpeg extraction process is no longer running.
         """
@@ -387,6 +435,10 @@ class BoardOCRWorker:
             time.sleep(_POLL_INTERVAL)
             return
 
+        # Skipped frames count too: the board was seen up to here.
+        if self._extractor is not None:
+            self._seen_until = self._extractor.frame_end(frame_path)
+
         try:
             if self._is_duplicate(img):
                 logger.debug(f"Duplicate frame skipped {frame_path.name}")
@@ -407,10 +459,13 @@ class BoardOCRWorker:
                 mean_conf = 0.0
 
             self._frame_count += 1
+            seen_at = self._frame_time(frame_path)
             record = {
                 "frame": self._frame_count,
-                "source_frame": frame_path.name,
-                "timestamp": int(time.time()),
+                "start": seen_at,
+                # The frame the text was read from. The same as start here;
+                # after cleaning merges a run, start is where the run began.
+                "frame_time": seen_at,
                 "text": text or "",
             }
             self._append_result(record)
@@ -468,6 +523,10 @@ class BoardOCRWorker:
             return None
 
         cleaned = clean_records(records)
+        if cleaned:
+            # The source ended or was stopped: what was still on screen ends
+            # with the last frame seen.
+            _close(cleaned[-1], self._seen_until)
 
         if _board_ocr_debug():
             raw_path = self.output_file.with_name(self.output_file.stem + "_raw" + self.output_file.suffix)
@@ -542,8 +601,31 @@ def _is_minor_change(a: str, b: str) -> bool:
     return SequenceMatcher(None, a, b).ratio() >= _CLEAN_SIMILARITY
 
 
+def _merge_into(first: dict, later: dict) -> dict:
+    """``later`` standing for a run of records that began with ``first``."""
+    rec = dict(later)
+    if "start" in first:
+        rec["start"] = first["start"]
+    return rec
+
+
+def _close(rec: dict, at: Optional[float]) -> None:
+    """End rec's time span at ``at``, unless a blank board ended it already."""
+    if "start" in rec and rec.get("end") is None:
+        rec["end"] = at
+
+
 def clean_records(records: list) -> list:
     """Collapse redundant adjacent OCR records; see BoardOCRWorker.clean_output.
+
+    Each record keeps the span of video time its content was on screen:
+    ``start`` is the frame it was first seen in (for a merged run, the run's
+    first frame) and ``end`` the first frame showing something else, i.e. the
+    next record or a blank board. The last record's ``end`` is None here, as
+    nothing has replaced it; the worker's final pass sets it to the end of the
+    last frame seen. ``frame_time`` stays that of the frame whose text is kept,
+    which is how the picture can be found again in the source video. Records
+    from before frames carried a time have none of these.
 
     Pure and side-effect free, so callers reading a partially written
     board_ocr.txt can get the same cleaned view in memory without touching the
@@ -553,24 +635,33 @@ def clean_records(records: list) -> list:
     for rec in records:
         text = (rec.get("text") or "").strip()
         if not text:
+            if cleaned:
+                _close(cleaned[-1], rec.get("start"))
             continue
 
         if cleaned:
-            prev_text = cleaned[-1].get("text") or ""
+            prev = cleaned[-1]
+            prev_text = prev.get("text") or ""
             if _is_write_erase_noise(prev_text, text):
                 # Case 1: keep whichever version is more complete.
                 if len(text) >= len(prev_text):
-                    cleaned[-1] = dict(rec)
+                    cleaned[-1] = _merge_into(prev, rec)
+                elif "start" in prev:
+                    # Still on screen: reopen it if a blank had ended it.
+                    prev["end"] = rec.get("end")
                 continue
             if _is_minor_change(prev_text, text):
                 # Case 2: near-same meaning; keep the later version.
-                cleaned[-1] = dict(rec)
+                cleaned[-1] = _merge_into(prev, rec)
                 continue
+            _close(prev, rec.get("start"))
 
         cleaned.append(dict(rec))
 
     for idx, rec in enumerate(cleaned, start=1):
         rec["frame"] = idx
+        if "start" in rec:
+            rec.setdefault("end", None)
     return cleaned
 
 
