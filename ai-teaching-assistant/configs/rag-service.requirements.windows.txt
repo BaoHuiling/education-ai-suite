@@ -33,7 +33,7 @@ optimum-intel==2.1.0
 nncf==2.19.0
 
 huggingface-hub==1.21.0
-fsspec==2025.3.0
+fsspec==2026.6.0
 
 numpy==1.26.4
 --extra-index-url https://download.pytorch.org/whl/cpu
@@ -55,6 +55,6 @@ pyarrow==23.0.1
 # (google-adk, litellm, fastmcp) are still omitted — those are only used by the
 # ordering agent, which ATA disables and imports lazily.
 openai==3.6.0
-aiohttp==3.14.3
+aiohttp==3.14.4
 
 
