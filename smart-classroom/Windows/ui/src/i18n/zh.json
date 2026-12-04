@@ -660,28 +660,19 @@
       "pose_statistics": {
         "raise_confirm_sec": {
           "label": "确认举手所需秒数",
-          "help": "针对已识别（起立）的学生。"
+          "help": "手需持续举起这么久才计为一次举手。"
         },
-        "raise_confirm_sec_unid": {
-          "label": "确认举手所需秒数（未识别学生）"
+        "raise_cooldown_sec": {
+          "label": "同一次举手的时间窗（秒）",
+          "help": "同一学生放下手不到这个时长又举起，仍算同一次举手。"
         },
         "stand_confirm_sec": {
           "label": "计为起立所需秒数",
           "help": "起立的学生需持续被跟踪这么久才计为一次起立。"
         },
-        "absence_sec": {
-          "label": "学生消失判定（秒）",
-          "help": "持续这么久未出现即移除该学生；再次出现计为新的起立。"
-        },
-        "center_dist_threshold": {
-          "label": "同一人距离阈值",
-          "help": "两个检测框相距多近才视为同一人。"
-        },
-        "unidentified_max": {
-          "label": "未识别学生跟踪上限"
-        },
-        "stale_unidentified_sec": {
-          "label": "未识别学生消失判定（秒）"
+        "stand_cooldown_sec": {
+          "label": "同一次起立的时间窗（秒）",
+          "help": "同一学生在上次被看到后这么久之内再次被看到站立，仍算同一次起立。"
         },
         "count_bucket_sec": {
           "label": "学生人数统计区间（秒）",
@@ -1536,7 +1527,6 @@
     "mindmapUnreadable": "无法根据该文件绘制思维导图。",
     "topicTime": "时间",
     "topic": "主题",
-    "mostHands": "举手最多的学生",
     "stageName": {
       "transcribe": "转写文稿",
       "summarize": "课堂总结",

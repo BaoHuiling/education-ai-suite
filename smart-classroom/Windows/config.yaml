@@ -156,13 +156,10 @@ va_pipeline:
   stream_protocol: webrtc # webrtc or hls
 
   pose_statistics:
-    raise_confirm_sec: 0.2                  # seconds a raise-hand change must hold, for identified (standing) students
-    raise_confirm_sec_unid: 0.2             # seconds a raise-hand change must hold, for unidentified students
-    stand_confirm_sec: 2.0                  # seconds a standing student's id must persist before counting stand-up
-    absence_sec: 6.0                        # forget a standing student after unseen for N seconds
-    center_dist_threshold: 0.1              # how close two bounding boxes must be to count as same person (0~1)
-    unidentified_max: 50                    # max unidentified students to track
-    stale_unidentified_sec: 2.0             # remove unidentified student after unseen for N seconds
+    raise_confirm_sec: 0.2                  # seconds a raised hand must hold before it counts
+    raise_cooldown_sec: 10.0                # the same student raising again after the hand was down less than N seconds is the same raise
+    stand_confirm_sec: 2.0                  # seconds a standing student's ReID id must persist before it counts as a stand-up
+    stand_cooldown_sec: 60.0                # the same student (ReID id) seen again within N seconds of last seen is the same stand-up
     count_bucket_sec: 60                    # student_count: time bucket length in seconds
     count_percentile: 50                    # student_count: per-bucket percentile of per-frame counts
 

@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Stand / raise-hand events do not depend on the pose inference rate.
+"""Stand / raise-hand counting.
+
+Events do not depend on the pose inference rate.
 
 The pose model may be inferred on every frame or every Nth one (gvadetect
 inference-interval, with gvatrack carrying the boxes in between). Statistics
@@ -30,12 +32,9 @@ def make_service():
     svc.count_bucket_sec = 60
     svc.count_percentile = 90
     svc.raise_confirm_sec = 0.4
-    svc.raise_confirm_sec_unid = 0.8
+    svc.raise_cooldown_sec = 10.0
     svc.stand_confirm_sec = 0.6
-    svc.absence_sec = 6.0
-    svc.stale_unidentified_sec = 2.0
-    svc.center_dist_threshold = 0.1
-    svc.unidentified_max = 50
+    svc.stand_cooldown_sec = 60.0
     return svc
 
 
@@ -99,7 +98,7 @@ def test_brief_raise_flicker_is_filtered(tmp_path):
     with open(posture, "w", encoding="utf-8") as fh:
         for k in range(15 * 10):
             t = k / 15
-            # 0.2 s blips, shorter than raise_confirm_sec_unid
+            # 0.2 s blips, shorter than raise_confirm_sec
             label = "sit_raise_up" if int(t * 10) % 20 in (0, 1) and t > 1 else "sit"
             fh.write(json.dumps({"objects": [obj(0.1, label)], "timestamp": round(t * S)}) + "\n")
     stats, _ = make_service().get_pose_stats(str(posture))
@@ -116,4 +115,111 @@ def test_timestamp_restart_resets_tracking(tmp_path):
             fh.write(json.dumps({"objects": [obj(0.6, "stand", 7)],
                                  "timestamp": round(k / 15 * S)}) + "\n")
     stats, _ = svc.get_pose_stats(str(posture))
+    assert stats["stand_count"] == 2
+
+
+def write_scene(path, scene_at, fps=15, seconds=20):
+    """Every frame inferred; scene_at(t) returns the objects at time t."""
+    with open(path, "w", encoding="utf-8") as fh:
+        for k in range(int(seconds * fps)):
+            t = k / fps
+            fh.write(json.dumps({"objects": scene_at(t), "timestamp": round(t * S)}) + "\n")
+
+
+def stats_of(tmp_path, scene_at, seconds=20):
+    posture = tmp_path / "front_posture.txt"
+    write_scene(posture, scene_at, seconds=seconds)
+    return make_service().get_pose_stats(str(posture))[0]
+
+
+def test_hand_dipping_briefly_is_one_raise(tmp_path):
+    # Down for 0.5 s between two raised spells: one raise.
+    def at(t):
+        return [obj(0.1, "sit_raise_up" if 1 <= t < 4 or 4.5 <= t < 7 else "sit")]
+    assert stats_of(tmp_path, at)["raise_up_count"] == 1
+
+
+def test_same_person_raising_again_within_cooldown_is_one_raise(tmp_path):
+    # Hand down 5 s, under raise_cooldown_sec.
+    def soon(t):
+        return [obj(0.1, "sit_raise_up" if 1 <= t < 3 or 8 <= t < 10 else "sit")]
+    assert stats_of(tmp_path, soon)["raise_up_count"] == 1
+
+    # Hand down 12 s: a new raise.
+    def later(t):
+        return [obj(0.1, "sit_raise_up" if 1 <= t < 3 or 15 <= t < 17 else "sit")]
+    assert stats_of(tmp_path, later)["raise_up_count"] == 2
+
+
+def test_raise_survives_the_box_stretching_upwards(tmp_path):
+    # Raising an arm extends the box upwards; it is still the same person.
+    def at(t):
+        if 1 <= t < 3 or 5 <= t < 7:
+            o = obj(0.1, "sit_raise_up")
+            o["detection"]["bounding_box"]["y_min"] = 0.35
+            return [o]
+        return [obj(0.1, "sit")]
+    assert stats_of(tmp_path, at)["raise_up_count"] == 1
+
+
+def test_neighbours_raising_are_counted_separately(tmp_path):
+    def at(t):
+        label = "sit_raise_up" if 2 <= t < 4 else "sit"
+        return [obj(0.1, label), obj(0.15, label)]
+    assert stats_of(tmp_path, at)["raise_up_count"] == 2
+
+
+def test_no_per_student_raise_list(tmp_path):
+    def at(t):
+        return [obj(0.6, "stand_raise_up", 7) if 2 <= t < 6 else obj(0.6, "sit")]
+    stats = stats_of(tmp_path, at)
+    assert stats["raise_up_count"] == 1
+    assert "raise_reid" not in stats
+
+
+def test_stand_count_is_the_sum_of_stand_reid(tmp_path):
+    # A standing student without a ReID id is not counted.
+    def at(t):
+        objs = [obj(0.6, "stand", 7) if 2 <= t < 6 else obj(0.6, "sit")]
+        objs.append(obj(0.3, "stand" if 2 <= t < 6 else "sit"))
+        return objs
+    stats = stats_of(tmp_path, at)
+    assert stats["stand_reid"] == [{"student_id": 7, "count": 1}]
+    assert stats["stand_count"] == 1
+
+
+def test_id_coming_and_going_within_cooldown_is_one_stand(tmp_path):
+    # The stand label (and the id with it) drops out for 20 s mid-stand.
+    def at(t):
+        return [obj(0.6, "stand", 7) if 2 <= t < 6 or 26 <= t < 30 else obj(0.6, "sit")]
+    stats = stats_of(tmp_path, at, seconds=40)
+    assert stats["stand_reid"] == [{"student_id": 7, "count": 1}]
+
+
+def test_same_id_after_cooldown_is_a_new_stand(tmp_path):
+    def at(t):
+        return [obj(0.6, "stand", 7) if 2 <= t < 6 or 70 <= t < 74 else obj(0.6, "sit")]
+    stats = stats_of(tmp_path, at, seconds=80)
+    assert stats["stand_reid"] == [{"student_id": 7, "count": 2}]
+
+
+def test_id_split_at_the_same_place_is_merged(tmp_path):
+    # ReID gives the same student a new id 9 after a gap; same place, id 7 gone.
+    def at(t):
+        if 2 <= t < 6:
+            return [obj(0.6, "stand", 7)]
+        if 15 <= t < 19:
+            return [obj(0.6, "stand", 9)]
+        return [obj(0.6, "sit")]
+    stats = stats_of(tmp_path, at, seconds=30)
+    assert stats["stand_reid"] == [{"student_id": 7, "count": 1}]
+    assert stats["stand_count"] == 1
+
+
+def test_two_ids_standing_together_are_not_merged(tmp_path):
+    def at(t):
+        if 2 <= t < 6:
+            return [obj(0.6, "stand", 7), obj(0.605, "stand", 9)]
+        return [obj(0.6, "sit")]
+    stats = stats_of(tmp_path, at)
     assert stats["stand_count"] == 2

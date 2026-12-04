@@ -167,12 +167,9 @@ class VideoAnalyticsPipelineService:
         # Durations in seconds, measured on frame timestamps, so they hold
         # whatever rate the pose model is inferred at.
         self.raise_confirm_sec = getattr(ps, "raise_confirm_sec", 0.2) if ps else 0.2
-        self.raise_confirm_sec_unid = getattr(ps, "raise_confirm_sec_unid", 0.2) if ps else 0.2
+        self.raise_cooldown_sec = getattr(ps, "raise_cooldown_sec", 10.0) if ps else 10.0
         self.stand_confirm_sec = getattr(ps, "stand_confirm_sec", 2.0) if ps else 2.0
-        self.absence_sec = getattr(ps, "absence_sec", 6.0) if ps else 6.0
-        self.stale_unidentified_sec = getattr(ps, "stale_unidentified_sec", 2.0) if ps else 2.0
-        self.center_dist_threshold = getattr(ps, "center_dist_threshold", 0.1) if ps else 0.1
-        self.unidentified_max = getattr(ps, "unidentified_max", 50) if ps else 50
+        self.stand_cooldown_sec = getattr(ps, "stand_cooldown_sec", 60.0) if ps else 60.0
         self.count_bucket_sec = getattr(ps, "count_bucket_sec", 60) if ps else 60
         self.count_percentile = getattr(ps, "count_percentile", 50) if ps else 50
 
@@ -1753,9 +1750,9 @@ class VideoAnalyticsPipelineService:
             Tuple of (statistics_dict, new_state_dict):
             - statistics: Current statistics with all data up to now
                 - student_count: Detected person count; see _calculate_stats
-                - stand_count: Count of stand transitions
-                - raise_up_count: Count of raise up transitions
-                - stand_reid: List of student IDs with their stand transition counts
+                - stand_count: Stand-ups, the sum of stand_reid; see _process_frame
+                - raise_up_count: Hand raises of all students
+                - stand_reid: Stand-ups per ReID id
             - state: State to pass to next call for incremental processing
         """
         posture_file = Path(front_posture_file)
@@ -1768,11 +1765,11 @@ class VideoAnalyticsPipelineService:
                 "count_bucket": None,         # index of the time bucket being filled
                 "count_bucket_samples": [],   # per-frame person counts in that bucket
                 "count_bucket_values": [],    # percentile count of each completed bucket
-                "student_states": {},
+                "raise_records": [],          # people who raised a hand recently
+                "raise_count": 0,
+                "stand_records": {},          # ReID id -> its current stand-up
+                "stand_alias": {},            # ReID id -> the id it continues
                 "student_stand_counts": {},
-                "student_raise_counts": {},
-                "unidentified_objects": [],
-                "total_raise_count_no_id": 0,
             }
 
         if not posture_file.exists():
@@ -1842,130 +1839,131 @@ class VideoAnalyticsPipelineService:
                 "stand_reid": [],
             }, previous_state
 
+    # "Same person" across frames for the counting below: boxes overlapping
+    # horizontally by at least half the narrower width, with bottom edges within
+    # half the shorter height. A raised arm stretches the box upwards and leaves
+    # the bottom, so the match holds while a hand goes up.
+    SAME_PERSON_X_OVERLAP = 0.5
+    SAME_PERSON_BOTTOM = 0.5
+
     def _process_frame(self, now: float, valid_objects: List, state: Dict):
-        """Process a single inferred frame at time `now` (seconds), updating
-        tracking state in-place. All durations are in seconds, so they hold
-        whatever rate the pose model runs at.
+        """Count hand raises and stand-ups in one inferred frame at time `now`
+        (seconds), updating `state` in place. Durations are seconds of video
+        time, so they hold whatever rate the pose model runs at.
 
-        - A raise transition is confirmed once the new state has held for
-          raise_confirm_sec (raise_confirm_sec_unid for students without a
-          ReID id, whose matching is noisier)
-        - A stand is counted once a ReID id has persisted stand_confirm_sec
-          (filters ghost ids that live for a frame or two)
-        - Re-entry while already raising immediately counts as a raise event
-        - Unidentified objects are matched by bbox center distance
-        - A student unseen for absence_sec is forgotten; re-appearance counts
-          as a new stand-up
+        Hand raises (total only; seated students have no ReID id): a raise
+        counts once the raise label has held for raise_confirm_sec. The same
+        person (matched by position) raising again after the hand was down for
+        less than raise_cooldown_sec is still the same raise.
+
+        Stand-ups (per ReID id; gvareid only runs on students labelled
+        standing): an id counts a stand-up once stand_confirm_sec has passed
+        since it was first seen. The id seen again within stand_cooldown_sec of
+        its last sighting is the same stand-up -- the stand label, and with it
+        the id, comes and goes while a student stands. A new id first seen
+        where another id was seen within stand_cooldown_sec, while that id is
+        not on this frame, is the same student split by ReID and is merged into
+        it.
         """
-        student_states = state["student_states"]
-        student_stand_counts = state["student_stand_counts"]
-        student_raise_counts = state["student_raise_counts"]
-
         # Timestamps restart with a restarted pipeline (e.g. a live source
         # reconnecting); nothing tracked before carries over.
         if now < state.get("last_time", now):
-            student_states.clear()
-            state["unidentified_objects"] = []
+            state["raise_records"] = []
+            state["stand_records"] = {}
         state["last_time"] = now
-        unidentified_objects = state["unidentified_objects"]
+        self._count_raises(now, valid_objects, state)
+        self._count_stands(now, valid_objects, state)
 
-        seen_student_ids = set()
-        matched_unidentified = set()
+    def _count_raises(self, now: float, valid_objects: List, state: Dict):
+        records = state["raise_records"]  # people who raised a hand recently
+        records[:] = [r for r in records if now - r["last"] <= self.raise_cooldown_sec]
 
-        def update_raise(st, is_raising, confirm_sec):
-            """Advance one raise state machine; True when a raise is confirmed."""
-            if is_raising == st["is_raising"]:
-                st["raise_since"] = None
-                return False
-            if st["raise_since"] is None:
-                st["raise_since"] = now
-            if now - st["raise_since"] < confirm_sec:
-                return False
-            st["is_raising"] = is_raising
-            st["raise_since"] = None
-            return is_raising
+        boxes = [self._box(obj) for obj in valid_objects]
+        pairs = sorted(
+            ((self._overlap(box, r["box"]), j, i)
+             for j, box in enumerate(boxes) for i, r in enumerate(records)
+             if self._same_person(box, r["box"])),
+            reverse=True,
+        )
+        matched, used = {}, set()
+        for _, j, i in pairs:
+            if j in matched or i in used:
+                continue
+            matched[j] = i
+            used.add(i)
 
-        for obj in valid_objects:
-            detection = obj.get("detection", {})
-            label = detection.get("label", "")
-            student_id = obj.get("id", 0)
-            bbox = detection.get("bounding_box", {})
-
-            is_raising = label in ["sit_raise_up", "stand_raise_up"]
-
-            if student_id > 0:
-                seen_student_ids.add(student_id)
-
-                if student_id not in student_states:
-                    # First appearance — start confirmation window, don't count stand yet
-                    if student_id not in student_raise_counts:
-                        student_raise_counts[student_id] = 0
-                    # If reappearing while already raising, count it immediately
-                    if is_raising:
-                        student_raise_counts[student_id] += 1
-                    student_states[student_id] = {
-                        "first_seen": now,
-                        "last_seen": now,
-                        "is_raising": is_raising,
-                        "raise_since": None,
-                        "stand_confirmed": False,
-                    }
-                else:
-                    st = student_states[student_id]
-                    st["last_seen"] = now
-
-                    if not st["stand_confirmed"] and now - st["first_seen"] >= self.stand_confirm_sec:
-                        student_stand_counts[student_id] = student_stand_counts.get(student_id, 0) + 1
-                        st["stand_confirmed"] = True
-
-                    if update_raise(st, is_raising, self.raise_confirm_sec):
-                        student_raise_counts[student_id] += 1
-
+        for j, obj in enumerate(valid_objects):
+            raising = obj.get("detection", {}).get("label", "") in ("sit_raise_up", "stand_raise_up")
+            if j in matched:
+                record = records[matched[j]]
+            elif raising:
+                record = {"run": None, "last": now, "counted": False}
+                records.append(record)
             else:
-                # Unidentified object: match by bbox center distance
-                cx = (bbox.get("x_min", 0) + bbox.get("x_max", 0)) / 2
-                cy = (bbox.get("y_min", 0) + bbox.get("y_max", 0)) / 2
+                continue
+            record["box"] = boxes[j]
+            if not raising:
+                record["run"] = None  # hand down: a later raise must hold again
+                continue
+            if record["run"] is None:
+                record["run"] = now
+            record["last"] = now
+            if not record["counted"] and now - record["run"] >= self.raise_confirm_sec:
+                record["counted"] = True
+                state["raise_count"] += 1
 
-                best_match_idx = -1
-                best_dist = self.center_dist_threshold
+    def _count_stands(self, now: float, valid_objects: List, state: Dict):
+        records = state["stand_records"]  # canonical id -> its current stand-up
+        alias = state["stand_alias"]      # later ReID id -> the id it continues
+        for sid in [k for k, r in records.items() if now - r["last"] > self.stand_cooldown_sec]:
+            del records[sid]
 
-                for idx, unid_obj in enumerate(unidentified_objects):
-                    if idx in matched_unidentified:
-                        continue
-                    ux, uy = unid_obj["center"]
-                    dist = ((cx - ux) ** 2 + (cy - uy) ** 2) ** 0.5
-                    if dist < best_dist:
-                        best_dist = dist
-                        best_match_idx = idx
+        seen = {obj["id"]: obj for obj in valid_objects if obj.get("id", 0) > 0}
+        present = {alias.get(sid, sid) for sid in seen}
+        for sid, obj in seen.items():
+            box = self._box(obj)
+            cid = alias.get(sid, sid)
+            if cid not in records and sid not in alias:
+                candidates = [
+                    (self._overlap(box, r["box"]), k) for k, r in records.items()
+                    if k not in present and self._same_person(box, r["box"])
+                ]
+                if candidates:
+                    cid = max(candidates)[1]
+                    alias[sid] = cid
+                    present.add(cid)
+            record = records.get(cid)
+            if record is None:
+                record = records[cid] = {"first": now, "counted": False}
+            record["last"], record["box"] = now, box
+            if not record["counted"] and now - record["first"] >= self.stand_confirm_sec:
+                record["counted"] = True
+                counts = state["student_stand_counts"]
+                counts[cid] = counts.get(cid, 0) + 1
 
-                if best_match_idx >= 0:
-                    unid_obj = unidentified_objects[best_match_idx]
-                    matched_unidentified.add(best_match_idx)
-                    unid_obj["center"] = (cx, cy)
-                    if update_raise(unid_obj, is_raising, self.raise_confirm_sec_unid):
-                        unid_obj["raise_count"] += 1
-                        state["total_raise_count_no_id"] += 1
-                    unid_obj["last_seen"] = now
-                elif len(unidentified_objects) < self.unidentified_max:
-                    unidentified_objects.append({
-                        "center": (cx, cy),
-                        "is_raising": is_raising,
-                        "raise_since": None,
-                        "raise_count": 0,
-                        "last_seen": now,
-                    })
+    @staticmethod
+    def _box(obj) -> tuple:
+        bb = obj.get("detection", {}).get("bounding_box", {})
+        return (bb.get("x_min", 0), bb.get("y_min", 0), bb.get("x_max", 0), bb.get("y_max", 0))
 
-        # Remove stale unidentified objects
-        state["unidentified_objects"] = [
-            obj for obj in unidentified_objects
-            if now - obj["last_seen"] < self.stale_unidentified_sec
-        ]
+    @classmethod
+    def _same_person(cls, a, b) -> bool:
+        overlap = min(a[2], b[2]) - max(a[0], b[0])
+        width = min(a[2] - a[0], b[2] - b[0])
+        if width <= 0 or overlap / width < cls.SAME_PERSON_X_OVERLAP:
+            return False
+        height = min(a[3] - a[1], b[3] - b[1])
+        return abs(a[3] - b[3]) <= cls.SAME_PERSON_BOTTOM * height
 
-        # Remove students absent too long — re-appearance will count as a new stand-up
-        for student_id in list(student_states.keys()):
-            if student_id not in seen_student_ids:
-                if now - student_states[student_id]["last_seen"] >= self.absence_sec:
-                    del student_states[student_id]
+    @staticmethod
+    def _overlap(a, b) -> float:
+        """Match strength of two boxes: horizontal overlap ratio plus IoU."""
+        ox = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+        oy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+        width = min(a[2] - a[0], b[2] - b[0])
+        inter = ox * oy
+        union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+        return ox / max(width, 1e-9) + (inter / union if union > 0 else 0.0)
 
     @staticmethod
     def _percentile(values: List[int], pct: float) -> int:
@@ -2001,7 +1999,6 @@ class VideoAnalyticsPipelineService:
                 "stand_count": 0,
                 "raise_up_count": 0,
                 "stand_reid": [],
-                "raise_reid": [],
             }
 
         bucket_values = state["count_bucket_values"]
@@ -2011,27 +2008,17 @@ class VideoAnalyticsPipelineService:
             ]
         student_count = round(statistics.median(bucket_values)) if bucket_values else 0
 
-        stand_count = sum(state["student_stand_counts"].values())
-        raise_up_count = (
-            sum(state["student_raise_counts"].values()) + state["total_raise_count_no_id"]
-        )
         stand_reid = [
             {"student_id": sid, "count": cnt}
             for sid, cnt in sorted(state["student_stand_counts"].items())
             if cnt > 0
         ]
-        raise_reid = [
-            {"student_id": sid, "count": cnt}
-            for sid, cnt in sorted(
-                state["student_raise_counts"].items(), key=lambda x: x[1], reverse=True
-            )
-            if cnt > 0
-        ]
+        stand_count = sum(entry["count"] for entry in stand_reid)
+        raise_up_count = state["raise_count"]
 
         return {
             "student_count": student_count,
             "stand_count": stand_count,
             "raise_up_count": raise_up_count,
             "stand_reid": stand_reid,
-            "raise_reid": raise_reid,
         }

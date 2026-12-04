@@ -127,7 +127,6 @@ interface ClassStats {
   raise_up_count?: number;
   duration_sec?: number;
   stand_reid?: { student_id: number; count: number }[];
-  raise_reid?: { student_id: number; count: number }[];
 }
 
 /**
@@ -153,13 +152,11 @@ const StatsPreview: React.FC<{ stats: ClassStats }> = ({ stats }) => {
     },
   ].filter((tile) => tile.value != null);
 
+  // Per-student tallies exist for stand-ups only: ReID ids are given to
+  // standing students, and hands are mostly raised seated, so hand raises are a
+  // class total. Sessions recorded before may still carry raise_reid; it is not shown.
   const boards = [
     { key: 'stand', rows: stats.stand_reid ?? [], label: t('classStatistics.mostActive') },
-    {
-      key: 'raise',
-      rows: stats.raise_reid ?? [],
-      label: t('history.mostHands', 'Most hands raised'),
-    },
   ].filter((board) => board.rows.length > 0);
 
   return (

@@ -29,12 +29,9 @@ def make_service():
     svc.count_bucket_sec = 60
     svc.count_percentile = 50
     svc.raise_confirm_sec = 0.13
-    svc.raise_confirm_sec_unid = 0.93
+    svc.raise_cooldown_sec = 10.0
     svc.stand_confirm_sec = 0.6
-    svc.absence_sec = 6.0
-    svc.stale_unidentified_sec = 2.0
-    svc.center_dist_threshold = 0.1
-    svc.unidentified_max = 50
+    svc.stand_cooldown_sec = 60.0
     return svc
 
 

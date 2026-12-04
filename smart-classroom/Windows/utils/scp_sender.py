@@ -37,6 +37,13 @@ _SSH = r"C:\Windows\System32\OpenSSH\ssh.exe"
 _SCP = r"C:\Windows\System32\OpenSSH\scp.exe"
 
 
+def _most_active(va_stats: dict) -> list:
+    """Top 3 ReID ids by stand-ups. Students get an id only while standing,
+    so stand-ups are the per-student measure; hand raises are a class total."""
+    ranked = sorted(va_stats.get("stand_reid", []), key=lambda e: e["count"], reverse=True)
+    return [str(e["student_id"]) for e in ranked[:3]]
+
+
 # ── Standalone file writer (no sender required) ────────────────────────────────
 
 def write_engagement_reports(session_id: str, session_dir: str, va_stats: dict) -> tuple:
@@ -82,8 +89,7 @@ def write_engagement_reports(session_id: str, session_dir: str, va_stats: dict) 
         # ── Video stats from get_pose_stats() result ──────────────────────────
         avg_students      = va_stats.get("student_count", 0)
         total_hand_raises = va_stats.get("raise_up_count", 0)
-        raise_reid        = va_stats.get("raise_reid", [])
-        most_active       = [str(e["student_id"]) for e in raise_reid[:3]]
+        most_active       = _most_active(va_stats)
 
         engagement = {
             "schema": "smart_classroom_engagement_v1",
@@ -311,7 +317,6 @@ class SCPSender:
               'stand_count':   int,
               'raise_up_count': int,
               'stand_reid':    [{student_id, count}, ...],
-              'raise_reid':    [{student_id, count}, ...],  # sorted desc by count
             }
         """
         # ── Audio stats from transcription.txt ────────────────────────────────
@@ -340,8 +345,7 @@ class SCPSender:
         va_stats = va_stats or {}
         avg_students     = va_stats.get("student_count", 0)
         total_hand_raises = va_stats.get("raise_up_count", 0)
-        raise_reid       = va_stats.get("raise_reid", [])   # [{student_id, count}] sorted desc
-        most_active      = [str(entry["student_id"]) for entry in raise_reid[:3]]
+        most_active      = _most_active(va_stats)
 
         engagement = {
             "schema": "smart_classroom_engagement_v1",
