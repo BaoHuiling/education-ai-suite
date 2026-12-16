@@ -14,6 +14,8 @@ would drag OpenVINO into a unit test.
 import ast
 from pathlib import Path
 
+import yaml
+
 _ROOT = Path(__file__).resolve().parents[2]
 _FEATURES_DIR = _ROOT / "model_manager" / "features"
 
@@ -48,9 +50,8 @@ def test_every_dependency_is_a_known_feature():
         assert not unknown, f"{feature_id} depends on unregistered feature(s): {unknown}"
 
 
-def test_schema_labels_every_feature():
-    text = _SCHEMA.read_text(encoding="utf-8")
-    block = re.search(r"^const FEATURES = (\{.*?^\});$", text, re.DOTALL | re.MULTILINE)
-    for feature_id in _python_graph():
-        assert f"{feature_id}:" in block.group(1), f"{feature_id} has no entry in the UI FEATURES table"
-        assert re.search(rf"{feature_id}: \{{ label: '[^']+'", block.group(1)), f"{feature_id} has no label"
+def test_config_has_enabled_flag_for_every_feature():
+    features = yaml.safe_load((_ROOT / "config.yaml").read_text(encoding="utf-8-sig"))["features"]
+    assert features.keys() == _python_graph().keys()
+    for feature_id, settings in features.items():
+        assert isinstance(settings["enabled"], bool), f"{feature_id} needs a boolean enabled flag"
