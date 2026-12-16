@@ -26,7 +26,7 @@ the output.**
 2. **Content Search** (port 9011) — auto-started by main backend as subprocess
    - Inherits `SC_CONFIG_PATH` from parent process
    - Uses same Flutter config for consistent settings
-   - Starts ChromaDB, file ingest, and Q&A services
+   - Starts file ingest (with the embedded LanceDB vector database) and Q&A services
 3. **Flutter app** — Windows application for RAG interactions
 
 **Architecture:** Flutter → Content Search (RAG) → VLM (answer generation)

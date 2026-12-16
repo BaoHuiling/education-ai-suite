@@ -235,7 +235,7 @@ By default the script keeps `storage/` (session data and Content Search data), `
 | Option | Effect |
 |---|---|
 | `-y`, `--yes` | Skip the confirmation prompt. Required in a non-interactive shell. |
-| `--remove-storage` | Also delete `storage/` (or the path in `STORAGE_DIR`), which holds session data and Content Search data (SQLite, ChromaDB, uploads). The container user owns these files, so the script retries with `sudo` if needed. |
+| `--remove-storage` | Also delete `storage/` (or the path in `STORAGE_DIR`), which holds session data and Content Search data (SQLite, the LanceDB vector database, uploads). The container user owns these files, so the script retries with `sudo` if needed. |
 | `--prune-build-cache` | Also run `docker builder prune -af` to free the build layers cached by the app and video-analytics builds. This clears the build cache of every Docker project on the host. |
 | `--remove-node` | Also remove Node.js (the NodeSource `apt` or `dnf` package, and `~/.nvm`). `setup.sh` does not record whether it installed Node.js, so this also removes a Node.js that you installed yourself. After removing `~/.nvm`, delete the nvm lines from your shell profile, for example `~/.bashrc`. |
 

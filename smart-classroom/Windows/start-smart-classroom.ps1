@@ -189,15 +189,6 @@ function Stop-AllServices {
         Start-Sleep -Seconds 1
     }
 
-    $connections = Get-NetTCPConnection -LocalPort 9090 -ErrorAction SilentlyContinue
-    if ($connections) {
-        Write-Host "  Stopping ChromaDB (port 9090)..." -ForegroundColor Yellow
-        $procIds = $connections | Select-Object -ExpandProperty OwningProcess -Unique
-        foreach ($procId in $procIds) {
-            Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
-        }
-    }
-
     $connections = Get-NetTCPConnection -LocalPort 9900 -ErrorAction SilentlyContinue
     if ($connections) {
         Write-Host "  Stopping VLM (port 9900)..." -ForegroundColor Yellow
@@ -252,7 +243,7 @@ function Stop-AllServices {
     Start-Sleep -Seconds 3
     
     # Verify ports are free
-    $portsToVerify = @(8000, 9095, 9011, 9090, 9900, 8001, 9990, 5173)
+    $portsToVerify = @(8000, 9095, 9011, 9900, 8001, 9990, 5173)
     foreach ($port in $portsToVerify) {
         try {
             $connection = Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue
@@ -503,7 +494,6 @@ if ($Restart) {
     }
     if ($layoutDetectionRunning) { Stop-ServiceOnPort -Port 9902 -ServiceName "Layout Detection" }
     if ($gradingRunning) { Stop-ServiceOnPort -Port 9012 -ServiceName "Grading" }
-    Stop-ServiceOnPort -Port 9090 -ServiceName "ChromaDB"
     Stop-ServiceOnPort -Port 9900 -ServiceName "VLM"
     Stop-ServiceOnPort -Port 8001 -ServiceName "Preprocess"
     Stop-ServiceOnPort -Port 9990 -ServiceName "Ingest"
@@ -551,7 +541,6 @@ if ($Restart) {
             }
             if ($layoutDetectionRunning) { Stop-ServiceOnPort -Port 9902 -ServiceName "Layout Detection" }
             if ($gradingRunning) { Stop-ServiceOnPort -Port 9012 -ServiceName "Grading" }
-            Stop-ServiceOnPort -Port 9090 -ServiceName "ChromaDB"
             Stop-ServiceOnPort -Port 9900 -ServiceName "VLM"
             Stop-ServiceOnPort -Port 8001 -ServiceName "Preprocess"
             Stop-ServiceOnPort -Port 9990 -ServiceName "Ingest"
@@ -591,7 +580,6 @@ if ($Restart) {
             }
             if ($layoutDetectionRunning) { Stop-ServiceOnPort -Port 9902 -ServiceName "Layout Detection" }
             if ($gradingRunning) { Stop-ServiceOnPort -Port 9012 -ServiceName "Grading" }
-            Stop-ServiceOnPort -Port 9090 -ServiceName "ChromaDB"
             Stop-ServiceOnPort -Port 9900 -ServiceName "VLM"
             Stop-ServiceOnPort -Port 8001 -ServiceName "Preprocess"
             Stop-ServiceOnPort -Port 9990 -ServiceName "Ingest"
@@ -613,9 +601,8 @@ if ($Restart) {
 } else {
     Write-Host "  No main services detected." -ForegroundColor Green
     Write-Host ""
-    Write-Host "  Stopping any orphaned processes (ChromaDB, VLM, Preprocess, Ingest, Python)..." -ForegroundColor Yellow
+    Write-Host "  Stopping any orphaned processes (VLM, Preprocess, Ingest, Python)..." -ForegroundColor Yellow
     
-    Stop-ServiceOnPort -Port 9090 -ServiceName "ChromaDB"
     Stop-ServiceOnPort -Port 9900 -ServiceName "VLM"
     Stop-ServiceOnPort -Port 8001 -ServiceName "Preprocess"
     Stop-ServiceOnPort -Port 9990 -ServiceName "Ingest"
@@ -1019,7 +1006,7 @@ if ($NoWindowsTerminal) {
     Write-Host "  1. Backend (port 8000) - runs in THIS terminal, wait until healthy" -ForegroundColor White
 }
 Write-Host "  2. Content Search (port 9011) - wait until healthy, including the" -ForegroundColor White
-Write-Host "     services its launcher spawns: video preprocess (8001), file ingest (9990), ChromaDB (9090)" -ForegroundColor White
+Write-Host "     services its launcher spawns: video preprocess (8001), file ingest (9990)" -ForegroundColor White
 Write-Host "  3. Frontend (port 5173) - launches in a NEW terminal" -ForegroundColor White
 Write-Host ""
 Write-Host "Press Ctrl+C to stop all services and exit." -ForegroundColor DarkGray
@@ -1508,7 +1495,7 @@ python main.py
 
         # One gate for the whole content-search stack: /api/v1/system/health on
         # :9011 answers 200 only once every service start_services.py launches
-        # (chromadb 9090, video preprocess 8001, file ingest 9990, main_app
+        # (video preprocess 8001, file ingest 9990, main_app
         # itself) is ready, and 503 with the per-service detail until then. That
         # matches "[launcher] All N services are ready" in the backend output.
         $csHealthy = Wait-ForService -ServiceName "Content Search" -Url "http://localhost:9011/api/v1/system/health" -Port 9011 -DependentPorts @(8000) -CommandLinePattern "start_services.py" -TimeoutSeconds 1800

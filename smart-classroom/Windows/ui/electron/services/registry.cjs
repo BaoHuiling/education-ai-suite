@@ -8,7 +8,7 @@
 //
 // `managed`  - the manager spawns and kills it.
 // `ownedBy`  - spawned by another service (main.py -> content_search/start_services.py,
-//              GradingFeature.build(); start_services.py -> chroma/preprocess/ingest).
+//              GradingFeature.build(); start_services.py -> preprocess/ingest).
 //              Lifecycle follows the owner; we only observe health and logs.
 
 const path = require('path');
@@ -58,7 +58,7 @@ const SERVICES = [
     label: 'Content Search',
     port: 9011,
     // Liveness of this process only, not /api/v1/system/health: that one is an
-    // aggregate that 503s until chroma, ingest, preprocess and the backend's VLM
+    // aggregate that 503s until ingest, preprocess and the backend's VLM
     // are all ready. Those have their own rows below, so gating this one on them
     // would report a live launcher as Stopped for the minutes ingest takes to
     // load its models.
@@ -68,16 +68,6 @@ const SERVICES = [
     logTags: ['main_app', 'launcher'],
     enabled: contentSearchEnabled,
     description: 'content_search/start_services.py, spawned by the backend.',
-  },
-  {
-    id: 'chroma',
-    label: 'ChromaDB',
-    port: 9090,
-    managed: false,
-    ownedBy: 'content-search',
-    logTags: ['chromadb'],
-    enabled: contentSearchEnabled,
-    description: 'Vector store for content search embeddings.',
   },
   {
     id: 'video-preprocess',
@@ -97,7 +87,7 @@ const SERVICES = [
     ownedBy: 'content-search',
     logTags: ['ingest'],
     enabled: contentSearchEnabled,
-    description: 'Document/media ingestion and embedding.',
+    description: 'Document/media ingestion and embedding; hosts the vector store (embedded LanceDB).',
   },
   {
     id: 'layout-detection',

@@ -35,7 +35,7 @@ Base URL: `http://<host>:9990`
 ### GET /v1/dataprep/health
 
 Readiness of the data preparation service: embedding models, local storage and
-the ChromaDB connection. Returns `200` only when all of them are up and `503`
+the vector database (LanceDB, embedded in this service). Returns `200` only when all of them are up and `503`
 otherwise, so callers can gate on the status code alone.
 
 **Request**
@@ -55,17 +55,24 @@ curl http://localhost:9990/v1/dataprep/health
     "visual_embedding_model": "healthy",
     "document_embedding_model": "healthy",
     "storage": "healthy",
-    "chromadb": "healthy"
+    "vector_db": "healthy"
   },
-  "collections": { "visual_db_inited": true, "document_db_inited": true }
+  "collections": { "visual_db_inited": true, "document_db_inited": true },
+  "legacy_import": "none"
 }
 ```
 
 `503 Service Unavailable` — same shape, with `status: "unhealthy"` and the
-failing entries in `checks` (e.g. `"chromadb": "unavailable"`).
+failing entries in `checks` (e.g. `"vector_db": "unavailable"`).
 
 `collections` is informational: collections are created lazily on the first
 ingest, so `false` on a fresh install does not make the service unhealthy.
+
+`legacy_import` is informational too. Releases before LanceDB kept the index in
+ChromaDB; on the first start after an upgrade the service imports it once in the
+background (see [Upgrading from ChromaDB](#upgrading-from-chromadb)). Values:
+`none` (nothing to import), `running`, `done`, `failed` (retried on the next
+start) or `cancelled` (`DELETE /v1/dataprep/delete_all` was called during the import).
 
 ---
 
@@ -91,7 +98,7 @@ curl http://localhost:9990/v1/retrieval/health
 
 ### GET /v1/dataprep/info
 
-Returns the current state of the service — collection names, database init status, and storage connectivity.
+Returns the current state of the service — collection names, database init status, storage connectivity, and the status of the one-off ChromaDB import.
 
 **Request**
 
@@ -107,15 +114,48 @@ curl http://localhost:9990/v1/dataprep/info
   "document_collection_name": "visual_data_documents",
   "visual_db_inited": true,
   "document_db_inited": true,
-  "storage_available": true
+  "storage_available": true,
+  "legacy_import": {
+    "state": "done",
+    "documents_rows": 412,
+    "visual_files": 6,
+    "document_files": 0,
+    "skipped_missing_files": [],
+    "failed_files": [],
+    "seconds": 95.2,
+    "legacy_dir": "./data/chroma_data",
+    "finished_at": "2026-12-11T15:02:11"
+  }
 }
 ```
+
+### Upgrading from ChromaDB
+
+Earlier releases stored the vectors in a ChromaDB server (port 9090). The vector
+database is now LanceDB, embedded in this service, with its data in
+`content_search.vector_db.data_dir` (default `./data/lance_data`).
+
+On the first start after the upgrade, if the old ChromaDB directory holds an
+index, the service imports it in the background. That directory is
+`content_search/chroma` under the user-data folder for the Windows desktop app,
+otherwise `./data/chroma_data` (or `content_search.chromadb.data_dir` if the old
+config still has it). It
+reads `chroma.sqlite3` directly, so `chromadb` does not need to be installed:
+
+- Document chunks, video summaries and raw texts keep their id and metadata;
+  their stored `chunk_text` is embedded again. No parsing and no VLM call.
+- Video frames and images are embedded again from the stored file.
+
+Search works on what has been imported so far while this runs. The result is
+written to `chroma_import.json` in the LanceDB data directory, and the import
+does not run again once that file exists. The ChromaDB directory is not
+modified; delete it once you no longer need it.
 
 ---
 
 ## Ingest Files
 
-Files must first be uploaded to storage before they can be ingested. The service downloads the file, extracts embeddings, and stores them in ChromaDB.
+Files must first be uploaded to storage before they can be ingested. The service downloads the file, extracts embeddings, and stores them in the vector database.
 
 **Supported file types:** `.jpg`, `.png`, `.jpeg`, `.mp4`, `.txt`, `.pdf`, `.docx`, `.doc`, `.pptx`, `.ppt`, `.xlsx`, `.xls`, `.html`, `.htm`, `.xml`, `.md`
 
@@ -416,7 +456,7 @@ curl http://localhost:9990/v1/dataprep/list
 
 ### POST /v1/dataprep/recover
 
-Clears and rebuilds the in-memory id_maps by re-querying both ChromaDB collections. Use this when `GET /v1/dataprep/get` or `DELETE /v1/dataprep/delete` returns an unexpected "not found" message for a file that was previously ingested — which can happen after a server restart, a crash mid-ingest, or any direct modification of the database outside this service.
+Clears and rebuilds the in-memory id_maps by re-querying both vector database collections. Use this when `GET /v1/dataprep/get` or `DELETE /v1/dataprep/delete` returns an unexpected "not found" message for a file that was previously ingested — which can happen after a server restart, a crash mid-ingest, or any direct modification of the database outside this service.
 
 **Request**
 
@@ -493,10 +533,10 @@ curl -X POST http://localhost:9990/v1/retrieval \
 
 Different filter keys are always combined with **AND**. When a filter value is a **list**, the matching logic depends on the field type:
 
-| Field type | Example fields | List behavior | Operator used |
-| ---------- | -------------- | ------------- | ------------- |
-| **Array metadata** | `tags` | Matches if the stored array contains **at least one** of the filter values | `$contains` |
-| **Scalar metadata** | `type`, `course`, `semester` | Matches if the stored value **equals any** of the filter values | `$eq` (OR) |
+| Field type | Example fields | List behavior |
+| ---------- | -------------- | ------------- |
+| **Array metadata** | `tags` | Matches if the stored array contains **at least one** of the filter values |
+| **Scalar metadata** | `type`, `course`, `semester` | Matches if the stored value **equals any** of the filter values |
 
 > **For Developer:** A placeholder for list fields parsed as `"and"` (all values must match) is available via the `list_filter_mode` parameter internally.
 
@@ -657,7 +697,7 @@ Delete specific entries by their IDs. Handles orphaned IDs (not tracked in id_ma
 }
 ```
 
-- `ids` — list of string IDs to delete (IDs are stored as strings in ChromaDB)
+- `ids` — list of string IDs to delete (IDs are stored as strings in the vector database)
 
 #### Example
 

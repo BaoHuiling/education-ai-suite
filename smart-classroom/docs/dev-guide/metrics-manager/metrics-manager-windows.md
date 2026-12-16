@@ -25,7 +25,7 @@ microservice.
       port: 9095
   ```
 
-- Port 9095 is used because metrics-manager's default (9090) is ChromaDB's
+- Port 9095 is used because metrics-manager's default (9090) was ChromaDB's
   port here.
 
 To run it by hand from `smart-classroom/Windows`:

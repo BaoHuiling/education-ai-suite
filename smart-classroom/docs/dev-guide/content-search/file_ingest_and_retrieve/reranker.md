@@ -1,6 +1,6 @@
 # PostProcessor / Reranker
 
-`PostProcessor` in `providers/file_ingest_and_retrieve/reranker.py` sits between ChromaDB retrieval and the API response. It deduplicates video frames, reranks documents with a cross-encoder, merges results from multiple content types, and normalises the output format.
+`PostProcessor` in `providers/file_ingest_and_retrieve/reranker.py` sits between vector database retrieval and the API response. It deduplicates video frames, reranks documents with a cross-encoder, merges results from multiple content types, and normalises the output format.
 
 ---
 
@@ -32,7 +32,7 @@ graph LR
 
     pct1 --> alloc[_allocate_slots]
     drop --> alloc
-    alloc --> conv[_convert_selected_summaries_to_video] --> fmt[_to_chroma_format]
+    alloc --> conv[_convert_selected_summaries_to_video] --> fmt[_to_nested_format]
 ```
 
 ### `process_image_query_results(visual_results, top_k)`
@@ -56,7 +56,7 @@ No cross-encoder is invoked. After dedup, summary texts are attached to video re
 ### 2. `_attach_best_summary_texts`
 
 - Iterates over deduped visual results; skips non-video items.
-- Groups video results by `file_path`, then looks up precomputed summary IDs from `video_summary_id_map` and fetches their metadata from the document collection via `chroma_client.get()`.
+- Groups video results by `file_path`, then looks up precomputed summary IDs from `video_summary_id_map` and fetches their metadata from the document collection via `db_client.get()`.
 - For each video result, finds the summary whose time range midpoint (`(start_time + end_time) / 2`) is closest to `video_pin_second` and attaches its `chunk_text` as `meta.summary_text`.
 - This gives each video frame a textual description that can be displayed alongside the visual result.
 
@@ -83,7 +83,7 @@ $$score = \sigma(reranker\\_score) \times 100$$
 
 $$score = \sigma\bigl(k \cdot (cosine\\_sim - center)\bigr) \times 100$$
 
-where `cosine_sim = 1 - distance` (ChromaDB cosine distance is in [0, 2]).
+where `cosine_sim = 1 - distance` (cosine distance is in [0, 2]).
 
 Text-to-image and image-to-image CLIP similarities occupy very different ranges, so each query type uses its own sigmoid steepness (`k`) and center. Parameters were calibrated on `xlm-roberta-base-ViT-B-32 / laion5b_s13b_b90k` (multilingual CLIP) using real test data with both English and Chinese queries.
 
@@ -130,15 +130,15 @@ After both passes, `selected` is re-sorted by `rrf_score` descending to produce 
   - If `file_key`/bucket cannot be resolved, the summary is dropped.
 - After this step, no `summary_key` documents remain in the output.
 
-### 8. `_to_chroma_format`
+### 8. `_to_nested_format`
 
-Converts the flat result list back to ChromaDB nested format. Preserves the RRF ordering from `_allocate_slots` (does not re-sort by score, since scores are not comparable across types). Output fields:
+Converts the flat result list back to the nested query result format. Preserves the RRF ordering from `_allocate_slots` (does not re-sort by score, since scores are not comparable across types). Output fields:
 
 | Field | Content | Direction |
 |-------|---------|-----------|
 | `ids` | result id list | — |
 | `metadatas` | original metadata dicts | — |
-| `distances` | raw ChromaDB cosine distance | lower = better |
+| `distances` | raw cosine distance | lower = better |
 | `scores` | absolute relevance per type (sigmoid-based, see above) | higher = better |
 | `reranker_scores` | cross-encoder logit per result (`None` for visual items); **only present when at least one document result exists** | higher = better |
 

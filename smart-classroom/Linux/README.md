@@ -28,7 +28,7 @@ The main features are as follows:
 - AI-driven video summarization using Vision Language Models (VLM)
 - Document text extraction with OCR support (PaddleOCR)
 - RAG-based Question & Answer over uploaded educational materials
-- Vector-based retrieval using ChromaDB with CLIP and mE5 embeddings
+- Vector-based retrieval using LanceDB (embedded) with CLIP and mE5 embeddings
 
 Topic segmentation automatically enables Content Search.
 

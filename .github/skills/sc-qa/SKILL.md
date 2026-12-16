@@ -18,7 +18,7 @@ directly using your terminal tool and relay the output.** Endpoints use the base
 URL `http://127.0.0.1:9011`.
 
 **How it works:**
-1. Content Search retrieves relevant chunks from indexed files (vector similarity via ChromaDB)
+1. Content Search retrieves relevant chunks from indexed files (vector similarity via LanceDB)
 2. Chunks are sent to VLM service (port 8000) at `/v1/chat/completions`
 3. VLM (Qwen3-VL-8B-Instruct) generates a grounded answer from the retrieved context
 4. Response includes answer + cited sources (document name, type, relevance score)
@@ -193,7 +193,7 @@ $result.sources | ForEach-Object {
 When the Content Search backend returns `code: 50003` with sources but no answer,
 it means:
 
-1. ✅ **Vector retrieval succeeded** — relevant chunks were found in ChromaDB
+1. ✅ **Vector retrieval succeeded** — relevant chunks were found in the vector database
 2. ❌ **VLM answer generation failed** — VLM endpoint returned 503 Service Unavailable
 
 **Example response:**

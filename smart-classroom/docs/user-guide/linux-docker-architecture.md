@@ -53,8 +53,8 @@ runs for you and stores in `COMPOSE_PROFILES` in `.env`.
 | `video-analytics` | `sc-video-analytics` | `intel/smart-classroom-video-analytics` | `va` | Long-running | DL Streamer pipeline engine for the front, back, and content camera pipelines. Control API on port 8020. |
 
 > [!NOTE]
-> Content Search (ChromaDB, file ingest, video preprocess, the search API) is **not** a separate
-> container. The `app` container starts its services as child processes, and they listen on loopback only.
+> Content Search (file ingest with its embedded LanceDB vector database, video preprocess, the
+> search API) is **not** a separate container. The `app` container starts its services as child processes, and they listen on loopback only.
 > See [Services Inside the app Container](#services-inside-the-app-container).
 
 ### Features, Profiles, and Containers
@@ -96,7 +96,6 @@ host.
 |---|---|---|---|
 | FastAPI backend | 8000 | Image `CMD` (`uvicorn main:app`) | UI, session API, audio pipeline, reverse proxy. Published to the host. |
 | Content Search API | 9011 | `ContentSearchFeature` | Search, ingest, and Q&A |
-| ChromaDB | 9090 | `content_search/start_services.py` | Vector database |
 | File ingest and retrieve | 9990 | `content_search/start_services.py` | Document and media embedding, reranking (reranker on GPU) |
 | Video preprocess | 8001 | `content_search/start_services.py` | Video chunking and summarization with the VLM |
 
@@ -141,7 +140,7 @@ interfaces, or when clients reach it through another address, set it yourself
 
 | Volume or mount | Used by | Contents |
 |---|---|---|
-| `${STORAGE_DIR:-../storage}` (bind mount, default `Linux/storage`) | `app` (read and write), `video-analytics`, `storage-permissions` | Session data under `smart-classroom/`, Content Search data (SQLite, ChromaDB, uploads) under `content-search/`, and the GStreamer cache under `gstreamer/` |
+| `${STORAGE_DIR:-../storage}` (bind mount, default `Linux/storage`) | `app` (read and write), `video-analytics`, `storage-permissions` | Session data under `smart-classroom/`, Content Search data (SQLite, the LanceDB vector database, uploads) under `content-search/`, and the GStreamer cache under `gstreamer/` |
 | `model-cache` | `model-cache-permissions`, `model-downloader`, `ovms-provision`, `audio-analyzer` (read and write); `ovms` (read-only); `app` (mounted at `/app/models`) | OVMS model repository (`ovms/openvino_models`, `ovms/config.json`), the ASR snapshots `audio-analyzer` requests (`whisper-source/`, `funasr/`, `diarization/`) plus its OpenVINO exports, and the models that Content Search converts on first use |
 | `video-analytics-models` | `va-model-provision` (read and write), `video-analytics` (read-only) | Exported video analytics OpenVINO™ models |
 | `audio-analyzer-chunks`, `-storage`, `-cache` | `audio-analyzer` | Audio chunks, session storage, and caches. |

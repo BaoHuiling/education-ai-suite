@@ -5,7 +5,6 @@
 
 import os
 import json
-import socket
 from utils.config import DEFAULT_VLM_MODEL
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -29,7 +28,7 @@ async def get_config():
         "visual_embedding_model": os.getenv("VISUAL_EMBEDDING_MODEL", "CLIP/clip-xlm-roberta-base-vit-b-32"),
         "doc_embedding_model": os.getenv("DOC_EMBEDDING_MODEL", "intfloat/multilingual-e5-small"),
         "reranker_model": os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-base"),
-        "vector_db": f"ChromaDB ({os.getenv('CHROMA_HOST', '127.0.0.1')}:{os.getenv('CHROMA_PORT', '9090')})",
+        "vector_db": "LanceDB (embedded in file ingest)",
         "video_summarization_enabled": vs_enabled,
     }
 
@@ -41,15 +40,6 @@ async def _check_http_health(url: str, timeout: float = 3.0) -> str:
             if resp.status_code < 400:
                 return "healthy"
             return f"unhealthy: HTTP {resp.status_code}"
-    except Exception:
-        return "unavailable"
-
-
-def _check_tcp(host: str, port: int, timeout: float = 3.0) -> str:
-    try:
-        s = socket.create_connection((host, port), timeout=timeout)
-        s.close()
-        return "healthy"
     except Exception:
         return "unavailable"
 
@@ -71,8 +61,7 @@ async def health_check(db: Session = Depends(get_db)):
 
     Service map (launcher name -> key below):
         main_app   -> main_app / database (this process and its SQLite DB)
-        chromadb   -> chromadb
-        ingest     -> file_ingest
+        ingest     -> file_ingest  (also hosts the embedded vector DB)
         preprocess -> video_preprocess   (only when video summarization is on)
 
     Plus `vlm`, the warm model hosted by the main app on :8000, which
@@ -91,11 +80,6 @@ async def health_check(db: Session = Depends(get_db)):
     except Exception as e:
         db_status = f"unhealthy: {str(e)}"
 
-    # ChromaDB (TCP check)
-    chroma_host = os.getenv("CHROMA_HOST", "127.0.0.1")
-    chroma_port = int(os.getenv("CHROMA_PORT", "9090"))
-    chromadb_status = _check_tcp(chroma_host, chroma_port)
-
     # File Ingest service
     ingest_host = os.getenv("INGEST_HOST", "127.0.0.1")
     ingest_port = os.getenv("INGEST_PORT", "9990")
@@ -104,7 +88,6 @@ async def health_check(db: Session = Depends(get_db)):
     services = {
         "main_app": "healthy",
         "database": db_status,
-        "chromadb": chromadb_status,
         "file_ingest": ingest_status,
     }
 
@@ -174,7 +157,7 @@ async def reconcile_storage_data(
     stats["sqlite_total"] = len(sqlite_records)
 
     sqlite_paths = set()
-    # Phase 3 compares against ChromaDB keys, which are full local://<bucket>/<key>
+    # Phase 3 compares against vector index keys, which are full local://<bucket>/<key>
     # URIs rather than the bucket-relative file_key stored in SQLite.
     sqlite_index_paths = set()
 
@@ -186,18 +169,18 @@ async def reconcile_storage_data(
         )
 
         local_exists = storage_service.file_exists(f_path)
-        chroma_exists = await search_service.check_file_exists(f_path, bucket_name=f_bucket)
+        index_exists = await search_service.check_file_exists(f_path, bucket_name=f_bucket)
 
-        if local_exists and chroma_exists:
+        if local_exists and index_exists:
             stats["synced"] += 1
-        elif local_exists and not chroma_exists:
+        elif local_exists and not index_exists:
             stats["missing_index"] += 1
             if auto_reindex and not dry_run:
                 actions["reindex_triggered"].append({
                     "file_path": f_path,
                     "file_name": f_name
                 })
-        elif not local_exists and chroma_exists:
+        elif not local_exists and index_exists:
             stats["missing_storage"] += 1
             if cleanup_sqlite_orphans and not dry_run:
                 await search_service.delete_file_index(f_path, bucket_name=f_bucket)
@@ -239,7 +222,7 @@ async def reconcile_storage_data(
                 })
             stats["storage_orphans"] += 1
 
-    logger.info("Phase 3: Checking ChromaDB for orphaned indices")
+    logger.info("Phase 3: Checking the vector index for orphaned entries")
 
     id_maps = await search_service.get_id_maps()
     all_indexed_paths = set()
@@ -313,7 +296,7 @@ async def reconcile_storage_data(
             )
         if stats["index_orphans"] > 0:
             recommendations.append(
-                f"Found {stats['index_orphans']} orphaned indices in ChromaDB. "
+                f"Found {stats['index_orphans']} orphaned entries in the vector index. "
                 f"Run with dry_run=false and cleanup_index_orphans=true to delete them."
             )
         if stats["missing_index"] > 0:

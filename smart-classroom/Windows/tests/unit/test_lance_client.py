@@ -1,0 +1,171 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+"""LanceClientWrapper, the embedded vector store behind Content Search.
+
+query() takes the search API's `filter` object and the reranker calibrates on
+`similarity = 1 - distance`, so the wrapper must apply the documented filter
+semantics and return exact cosine distances.
+"""
+
+import numpy as np
+import pytest
+
+from content_search.providers.lancedb_wrapper import lance_client
+from content_search.providers.lancedb_wrapper.lance_client import LanceClientWrapper
+
+COLL = "content-search"
+
+
+@pytest.fixture
+def client(tmp_path):
+    return LanceClientWrapper(data_dir=str(tmp_path / "lance"))
+
+
+def _rows(n, dim=16, seed=0):
+    rng = np.random.default_rng(seed)
+    vecs = rng.normal(size=(n, dim)).astype(np.float32)
+    rows = []
+    for i in range(n):
+        meta = {
+            "file_path": f"local://content-search/f{i % 4}.mp4",
+            "type": "video" if i % 2 else "image",
+            "tags": ["CS101", "physics"] if i % 3 == 0 else ["math"],
+            "video_pin_second": i if i % 2 else float(i),   # int and float mixed
+            "file_name": f"课堂{i}.mp4",
+        }
+        if i % 5 == 0:
+            meta["only_some"] = "x"
+        if i % 4:
+            meta["timestamp"] = 100.0 + i                    # some rows lack it
+        rows.append({"id": 1000 + i, "vector": vecs[i].tolist(), "meta": meta})
+    return rows
+
+
+def _expected(meta, filters, mode="or"):
+    """Reference semantics of the search API's `filter` object."""
+    def one(key, v, op="="):
+        if key not in meta:
+            return False
+        have = meta[key]
+        if isinstance(have, list):
+            return op == "=" and v in have
+        return {"=": have == v, ">=": have >= v, "<=": have <= v}[op]
+
+    for key, value in filters.items():
+        if key in ("timestamp_start", "timestamp_end"):
+            ok = one("timestamp", value, ">=" if key == "timestamp_start" else "<=")
+        else:
+            values = value if isinstance(value, list) else [value]
+            if not values:
+                continue
+            hits = [one(key, v) for v in values]
+            ok = all(hits) if mode == "and" else any(hits)
+        if not ok:
+            return False
+    return True
+
+
+FILTERS = [
+    ({"type": "video"}, "or"),
+    ({"type": ["image", "document"]}, "or"),              # scalar field, any of
+    ({"tags": ["CS101"]}, "or"),
+    ({"tags": ["physics", "math"]}, "or"),                # list field, contains any
+    ({"tags": ["CS101", "physics"]}, "and"),              # contains all
+    ({"tags": ["CS101", "math"]}, "and"),
+    ({"tags": "physics"}, "or"),                          # single value on a list field
+    ({"type": "video", "tags": ["math"]}, "or"),          # keys are ANDed
+    ({"video_pin_second": 3}, "or"),                      # int vs stored float
+    ({"timestamp_start": 110, "timestamp_end": 125}, "or"),
+    ({"timestamp_start": 130}, "or"),
+    ({"only_some": "x"}, "or"),
+    ({"file_name": "课堂3.mp4"}, "or"),
+    ({"file_name": "it's"}, "or"),                        # quote is escaped
+    ({"missing_key": "x"}, "or"),
+    ({"type": "video", "missing_key": ["x", "y"]}, "or"),
+    ({"tags": []}, "or"),                                 # empty list: no condition
+    ({}, "or"),
+]
+
+
+@pytest.mark.parametrize("filters,mode", FILTERS, ids=[f"{f}-{m}" for f, m in FILTERS])
+def test_filter_semantics(client, filters, mode):
+    rows = _rows(40)
+    client.insert(rows, COLL)
+    expected = {str(r["id"]) for r in rows if _expected(r["meta"], filters, mode)}
+    got = client.query(COLL, [rows[0]["vector"]], filters, n_results=100, list_filter_mode=mode)
+    assert set(got["ids"][0]) == expected
+
+
+def test_distances_are_exact_cosine_and_sorted(client):
+    rows = _rows(50)
+    client.insert(rows, COLL)
+    q = np.random.default_rng(7).normal(size=16).astype(np.float32)
+    res = client.query(COLL, [q.tolist()], None, n_results=10)
+    mat = np.array([r["vector"] for r in rows])
+    cos = mat @ q / (np.linalg.norm(mat, axis=1) * np.linalg.norm(q))
+    order = np.argsort(1 - cos)[:10]
+    assert res["ids"][0] == [str(rows[i]["id"]) for i in order]
+    assert np.allclose(res["distances"][0], (1 - cos)[order], atol=1e-5)
+
+
+def test_metadata_round_trip_get_and_query_all(client):
+    rows = _rows(6)
+    client.insert(rows, COLL)
+    by_id = {str(r["id"]): r["meta"] for r in rows}
+    assert {r["id"]: r["meta"] for r in client.query_all(COLL)} == by_id
+    got = client.get([rows[2]["id"]], ["id", "meta", "vector"], COLL)
+    assert got[0]["meta"] == rows[2]["meta"]
+    assert np.allclose(got[0]["vector"], rows[2]["vector"])
+
+
+def test_new_metadata_key_after_first_insert(client):
+    rows = _rows(4)
+    client.insert(rows[:2], COLL)
+    late = dict(rows[2], meta={**rows[2]["meta"], "chunk_index": 3})
+    client.insert([late], COLL)
+    res = client.query(COLL, [late["vector"]], {"chunk_index": 3}, n_results=10)
+    assert res["ids"][0] == [str(late["id"])]
+    res = client.query(COLL, [late["vector"]], {"chunk_index": [3, 4]}, n_results=10)
+    assert res["ids"][0] == [str(late["id"])]          # older rows read NULL: no match
+    res = client.query(COLL, [late["vector"]], {"file_name": rows[0]["meta"]["file_name"]}, n_results=10)
+    assert res["ids"][0] == [str(rows[0]["id"])]
+
+
+def test_empty_collection(client):
+    assert client.query(COLL, [[0.1] * 16], {"type": "video"}, 5) == {"ids": [[]], "metadatas": [[]], "distances": [[]]}
+    assert client.query_all(COLL) == []
+    assert client.get(["1"], ["meta"], COLL) == []
+    assert client.delete(["1"], COLL) == {"delete_count": 1}
+    assert client.count(COLL) == 0
+    assert client.ping()
+
+
+def test_wrappers_share_one_handle_per_data_dir(tmp_path):
+    """Indexer and retriever each create a wrapper in the ingest process; a
+    delete through one must be visible through the other at once."""
+    d = str(tmp_path / "lance")
+    reader = LanceClientWrapper(data_dir=d)              # before the table exists
+    writer = LanceClientWrapper(data_dir=d)
+    rows = _rows(20)
+    writer.insert(rows, COLL)
+    first = reader.query(COLL, [rows[0]["vector"]], None, 1)["ids"][0][0]
+    writer.delete([first], COLL)
+    assert first not in reader.query(COLL, [rows[0]["vector"]], None, 20)["ids"][0]
+    assert reader._table(COLL) is writer._table(COLL)
+
+
+def test_maintain_builds_index_and_keeps_exact_results(client, monkeypatch):
+    monkeypatch.setattr(lance_client, "_INDEX_MIN_ROWS", 500)
+    rows = _rows(600)
+    client.insert(rows, COLL)
+    q = rows[5]["vector"]
+    flt = {"tags": ["math"]}
+    flat = client.query(COLL, [q], flt, 15)
+    client.delete([rows[1]["id"], rows[2]["id"]], COLL)
+    client.maintain(COLL)
+    assert client._shared.indexed[COLL]
+    indexed = client.query(COLL, [q], flt, 15)
+    expected = [i for i in flat["ids"][0] if i not in (str(rows[1]["id"]), str(rows[2]["id"]))]
+    assert indexed["ids"][0][:len(expected)] == expected
+    assert client.count(COLL) == 598

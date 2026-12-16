@@ -61,7 +61,7 @@ This page lists the hardware, software, and platform requirements, and the suppo
 ### Content Segmentation and Topic Search
 
 - **Embedding Model**: `intfloat/multilingual-e5-small` for semantic topic indexing and search
-- **Vector Store**: ChromaDB
+- **Vector Store**: LanceDB (embedded)
 - **Content segmentation**: uses the shared vision-language model (`Qwen3-VL-8B-Instruct` by default)
 
 ### Supported Weight Formats
