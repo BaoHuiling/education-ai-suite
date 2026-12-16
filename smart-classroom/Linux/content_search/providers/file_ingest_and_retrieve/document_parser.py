@@ -5,6 +5,7 @@ import hashlib
 import logging
 import os
 import re
+import threading
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 
@@ -111,6 +112,28 @@ _GLUED_CJK_REV_RE = re.compile(r'([一-鿿])([a-zA-Z])')
 _CHUNK_TOKEN_MARGIN = 16
 
 
+def _ensure_spacy_model() -> None:
+    """Load the spaCy model `unstructured` tokenizes with, installing it if missing.
+
+    unstructured >= 0.24 splits sentences and tags parts of speech with spaCy
+    en_core_web_sm (Markdown, DOCX, HTML, text). It downloads the model into
+    site-packages (pinned version, sha256-checked) the first time it is needed.
+    Triggering that here, when the ingest service starts, means the first start
+    with network access installs it and later starts and parses work offline,
+    instead of the download waiting for the first such upload. The Linux image
+    installs the model at build time (site-packages is read-only there).
+    """
+    try:
+        from unstructured.nlp.tokenize import sent_tokenize
+        sent_tokenize("Warm up the sentence tokenizer.")
+    except Exception as e:
+        logger.warning(
+            "spaCy model for document parsing is not available (%s); Markdown/DOCX "
+            "ingest will fail until it can be downloaded. Behind a proxy, ensure "
+            "HTTP(S)_PROXY is set.", e,
+        )
+
+
 def _clean_text(text: str) -> str:
     """Collapse newlines to spaces and insert spaces between glued words."""
     text = re.sub(r'\s*\n+\s*', ' ', text)
@@ -188,6 +211,9 @@ class DocumentParser:
                                      Chunks shorter than this are merged into the next chunk (default: 400).
         """
         _ensure_nltk_data()
+        # In the background: the first download can take a while, and startup
+        # must not wait for it (or fail without network).
+        threading.Thread(target=_ensure_spacy_model, name="spacy-model", daemon=True).start()
 
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap

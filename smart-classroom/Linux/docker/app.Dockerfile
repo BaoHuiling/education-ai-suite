@@ -116,6 +116,15 @@ RUN HTTP_PROXY="$HTTP_PROXY" HTTPS_PROXY="$HTTPS_PROXY" NO_PROXY="$NO_PROXY" \
     python -c "import nltk; [nltk.download(p, download_dir='/usr/local/share/nltk_data', quiet=True, raise_on_error=True) for p in ('punkt_tab', 'averaged_perceptron_tagger_eng')]" \
     && python -c "import nltk; nltk.data.find('tokenizers/punkt_tab/english/'); nltk.data.find('taggers/averaged_perceptron_tagger_eng/')"
 
+# `unstructured` >= 0.24 tokenizes with spaCy en_core_web_sm and installs it
+# into site-packages on first use, which the non-root app user cannot write
+# (and which needs network). Let unstructured install it now, as root, so the
+# pinned version and sha256 stay the ones it expects.
+RUN HTTP_PROXY="$HTTP_PROXY" HTTPS_PROXY="$HTTPS_PROXY" NO_PROXY="$NO_PROXY" \
+    http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" no_proxy="$NO_PROXY" \
+    python -c "from unstructured.nlp.tokenize import sent_tokenize; sent_tokenize('Warm up.')" \
+    && python -c "import spacy; spacy.load('en_core_web_sm')"
+
 # Non-root runtime user.
 RUN useradd --create-home --uid 10001 app
 WORKDIR /app
