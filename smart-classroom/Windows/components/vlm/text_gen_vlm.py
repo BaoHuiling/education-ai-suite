@@ -8,6 +8,7 @@ import gc
 import json
 import logging
 import math
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -32,9 +33,10 @@ logger = logging.getLogger(__name__)
 _DEFAULT_MAX_NEW_TOKENS = 5120
 
 # Per-request decoding parameters accepted through ``generate(sampling=...)``,
-# named as in GenerationConfig and the OpenAI request.
+# named as in GenerationConfig and the OpenAI request. ``seed`` only matters
+# when sampling.
 SAMPLING_KEYS = ("top_p", "top_k", "repetition_penalty", "presence_penalty",
-                 "frequency_penalty")
+                 "frequency_penalty", "seed")
 
 # Plain-mode decision retained for the process lifetime: once speculative
 # activation failed under ``mode: auto``, a reload (after shutdown/eviction)
@@ -353,11 +355,12 @@ class VLMTextGen:
         unknown = set(sampling or ()) - set(SAMPLING_KEYS)
         if unknown:
             raise ValueError(f"Unsupported sampling parameters: {sorted(unknown)}")
-        if self._speculative is not None and sampling:
+        penalties = set(sampling or ()) - {"seed"}   # a seed is harmless under greedy decoding
+        if self._speculative is not None and penalties:
             # Draft verification compares raw greedy picks; penalised logits
             # would make the target disagree with its own drafts.
             raise UnsupportedRequestError(
-                f"{sorted(sampling)} are not supported by the active "
+                f"{sorted(penalties)} are not supported by the active "
                 f"{self._speculative.method} pipeline (greedy decoding only)"
             )
         if (tools or force_tool_call is not None) and not self._tool_calls:
@@ -452,9 +455,15 @@ class VLMTextGen:
         if temperature is not None:
             kwargs["temperature"] = float(temperature)
             kwargs["do_sample"] = float(temperature) > 0.0
-        for key, value in (sampling or {}).items():
+        sampling = dict(sampling or {})
+        seed = sampling.pop("seed", None)
+        for key, value in sampling.items():
             kwargs[key] = int(value) if key == "top_k" else float(value)
         config = ov_genai.GenerationConfig(**kwargs)
+        if kwargs["do_sample"]:
+            # GenerationConfig seeds sampling with 0, so equal requests would get
+            # equal replies; a request without a seed gets a fresh one.
+            config.rng_seed = int(seed) % 2**32 if seed is not None else secrets.randbits(32)
         if self._speculative is not None:
             # Greedy verification with a fixed draft window; the runtime owns
             # drafting and acceptance.
