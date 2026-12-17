@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sc_session_id": {"type": "string"},
+    "language": {"enum": ["zh", "en", "unknown"]},
+    "duration_s": {"type": "number", "minimum": 0},
+    "segment_count": {"type": "integer", "minimum": 0},
+    "topic_count": {"type": "integer", "minimum": 0},
+    "subject": {"type": "string"},
+    "grade": {"type": "integer", "minimum": 1, "maximum": 12},
+    "date": {"type": "string"}
+  },
+  "required": ["sc_session_id"],
+  "additionalProperties": false
+}

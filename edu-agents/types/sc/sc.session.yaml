@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# yaml-language-server: $schema=../../docs/schemas/type-manifest.schema.json
+api_version: 1
+id: sc.session
+version: 1
+title: {zh-CN: 课堂会话, en-US: Class session}
+fields_schema: schemas/sc.session.fields.json
+file_roles:
+  transcript_ts: {mime: [text/plain], required: true}
+  transcript:    {mime: [text/plain]}
+  summary:       {mime: [text/markdown]}
+  topics:        {mime: [application/json]}
+  mindmap:       {mime: [text/plain]}
+  stats:         {mime: [application/json]}
+  board_ocr:     {mime: [application/json]}
+extractor: edu_agents_types_sc.extractors:extract_session   # -> derived segments and topics, text chunks
+locators: [segment, range, whole]
+pii: true                                                     # contains student speech
+retention_default: P180D
+display:
+  title_template: "{fields.subject} · {fields.date}"

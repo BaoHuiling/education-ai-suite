@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "locale": {"enum": ["zh-CN", "en-US"]},
+    "item_count": {"type": "integer", "minimum": 0},
+    "question_types": {"type": "array", "items": {"type": "string"}},
+    "subject": {"type": "string"},
+    "grade": {"type": "integer", "minimum": 1, "maximum": 12},
+    "session_material_id": {"type": "string"},
+    "warnings": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": false
+}

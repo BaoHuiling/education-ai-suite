@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# yaml-language-server: $schema=../../docs/schemas/type-manifest.schema.json
+# Homework or quiz. The items, the plan and per-item evidence are in the "content" JSON file.
+api_version: 1
+id: core.assessment
+version: 1
+title: {zh-CN: 作业 / 小测, en-US: Homework / quiz}
+fields_schema: schemas/core.assessment.fields.json
+file_roles:
+  content: {mime: [application/json], required: true}
+locators: [item, whole]
+pii: false

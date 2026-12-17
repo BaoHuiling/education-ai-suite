@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# Example geo profile (contracts §9). The live file is data_root/profile.yaml; copy and edit it there.
+api_version: 1
+id: cn
+default_locale: zh-CN
+locales: [zh-CN, en-US]
+agents: [homework]                      # enabled agent packs; others are hidden
+type_packs: [core, sc]
+locale_packs: []
+privacy:
+  pii_types_allowed: [sc.session]
+  external_tools: "off"                 # Telegram, email, etc.
+  retention_default: P180D
+missions:
+  waiting_expires_after: null           # never
+ui:
+  sc_entry: false                       # show the "生成作业" entry in SC's UI (SC change 4)
