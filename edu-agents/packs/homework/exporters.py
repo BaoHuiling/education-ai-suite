@@ -18,6 +18,33 @@ TEXT = {
 }
 
 
+GAP_S = 5     # segments closer than this read as one passage
+
+
+def _clock(s: float) -> str:
+    s = int(s)
+    h, m = divmod(s // 60, 60)
+    return f"{h}:{m:02d}:{s % 60:02d}" if h else f"{m:02d}:{s % 60:02d}"
+
+
+def class_times(seg_ids: list[str], artifact: dict[str, Any]) -> str:
+    """Cited segments as class time ranges, e.g. ``03:12-03:40, 10:05-10:20``. The times come from
+    the artifact's evidence refs; a segment without one is shown by its id."""
+    spans = {}
+    for ref in artifact.get("evidence") or []:
+        loc = ref.get("locator") or {}
+        if loc.get("kind") == "segment" and "start_s" in loc and "end_s" in loc:
+            spans[loc.get("seg_id")] = (float(loc["start_s"]), float(loc["end_s"]))
+    known = sorted(spans[i] for i in seg_ids if i in spans)
+    ranges: list[list[float]] = []
+    for a, b in known:
+        if ranges and a - ranges[-1][1] <= GAP_S:
+            ranges[-1][1] = max(ranges[-1][1], b)
+        else:
+            ranges.append([a, b])
+    return ", ".join([f"{_clock(a)}-{_clock(b)}" for a, b in ranges] + [i for i in seg_ids if i not in spans])
+
+
 def to_markdown(content: dict[str, Any], artifact: dict[str, Any], locale: str) -> tuple[bytes, str, str]:
     loc = locale if locale in TEXT else "en-US"
     items = content.get("items", [])
@@ -32,7 +59,7 @@ def to_markdown(content: dict[str, Any], artifact: dict[str, Any], locale: str) 
         if it.get("explanation"):
             out.append(f"   {TEXT[loc]['explanation']}: {it['explanation']}")
         if it.get("evidence"):
-            out.append(f"   {TEXT[loc]['evidence']}: {', '.join(it['evidence'])}")
+            out.append(f"   {TEXT[loc]['evidence']}: {class_times(it['evidence'], artifact)}")
     return ("\n".join(out) + "\n").encode("utf-8"), "text/markdown", "md"
 
 
