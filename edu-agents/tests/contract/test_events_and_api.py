@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -102,6 +103,7 @@ def test_exports(dry: DryRun) -> None:
     assert md["status"] == "done"
     text = dry.api("GET", f"/exports/{md['export_id']}/file").text
     assert "参考答案" in text and "[q1 v1]" in text
+    assert re.search(r"课堂出处: \d\d:\d\d-\d\d:\d\d", text), text
     js = dry.api("POST", f"/artifacts/{art}/exports", json={"format": "json", "version": 1}).json()
     assert len(json.loads(dry.api("GET", f"/exports/{js['export_id']}/file").text)["items"]) == 4
     bad = dry.api("POST", f"/artifacts/{art}/exports", json={"format": "pptx"})

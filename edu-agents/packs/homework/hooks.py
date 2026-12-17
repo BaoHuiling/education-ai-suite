@@ -31,6 +31,7 @@ from edu_agents.pack_api import (
 SESSION = "sc.session"
 OBJECTIVE = ("single_choice", "multiple_choice", "true_false", "fill_blank")
 BATCH = 2                       # slots per write call (runtime §10.2; tuned in M2)
+PER_TOPIC = 3                   # at most this many generated questions per topic (coverage)
 EDITABLE = ("type", "stem", "options", "answer", "explanation", "knowledge_point", "difficulty")
 
 
@@ -143,11 +144,32 @@ class HomeworkHooks(DefaultHooks):
                 item = bank.get(s.get("bank_item_id") or "")
                 if item is None or item.fields.get("status", "approved") != "approved":
                     problems.append(f"{s['id']}: bank item {s.get('bank_item_id')} is not an approved item in the bank")
+        problems += self._coverage(slots, ctx)
         kps = [(s.get("knowledge_point") or "", s["type"]) for s in slots if s.get("knowledge_point")]
         distinct = {k for k, _ in kps}
         if len(kps) != len(set(kps)) and len(slots) <= len(distinct):
             problems.append("two slots test the same knowledge point with the same type")
         return problems
+
+    def _coverage(self, slots: list[dict[str, Any]], ctx: Ctx) -> list[str]:
+        """Spread generated questions over the class: at most PER_TOPIC per topic, so Y questions
+        need ceil(Y / PER_TOPIC) topics. A short class with fewer topics raises the cap to fit."""
+        m = self._session(ctx)
+        topics = ctx.read_derived(m.ref(), "topics") if m and "topics" in m.derived else []
+        of = {sid: t["topic_id"] for t in topics for sid in t.get("seg_ids", [])}
+        gen = [s for s in slots if s.get("source") != "bank"]
+        if not of or not gen:
+            return []
+        cap = max(PER_TOPIC, math.ceil(len(gen) / len(topics)))
+        by_topic: dict[str, list[str]] = {}
+        for s in gen:
+            hits = [of[str(e)] for e in s.get("evidence", []) if str(e) in of]
+            if hits:
+                by_topic.setdefault(max(set(hits), key=hits.count), []).append(s["id"])
+        need = math.ceil(len(gen) / cap)
+        return [f"{', '.join(ids)} all cite topic {tid}; at most {cap} questions may come from one topic, "
+                f"so {len(gen)} questions need at least {need} topics. Move some to other topics."
+                for tid, ids in by_topic.items() if len(ids) > cap]
 
     def cited(self, plan: dict[str, Any]) -> list[str]:
         out = []

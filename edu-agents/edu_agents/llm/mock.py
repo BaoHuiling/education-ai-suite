@@ -105,7 +105,7 @@ class MockLLM:
         if mode == "reread" and "session_get_topics" in offered:   # like Qwen3.5-9B: reads until reading is taken away
             return "session_get_topics", {}
         if mode == "by_topic" and rounds == 0:
-            return "session_get_segments", {"topic_ids": ["t1"]}
+            return "session_get_segments", {"topic_ids": ["t1", "t2"]}
         if mode == "ask" and not asked and "ask_teacher" in offered:
             return "ask_teacher", {"question": {"zh-CN": "作业更侧重哪个主题？", "en-US": "Which topic should the homework focus on?"},
                                    "options": ["topic 1", "topic 2"], "why": "two topics of equal length"}
@@ -113,7 +113,7 @@ class MockLLM:
             return "session_get_topics", {}
         seen = list(dict.fromkeys(SEG.findall(_tool_text(req))))
         if rounds == 1 and "session_get_segments" in offered and seen:
-            return "session_get_segments", {"seg_ids": seen[:8]}
+            return "session_get_segments", {"seg_ids": seen[::max(1, len(seen) // 8)][:8]}   # across the class
         if mode == "bank" and rounds == 2 and "item_search" in offered:
             return "item_search", {"k": 5}
         plan = self._make_plan(text, seen, mode)
@@ -131,7 +131,7 @@ class MockLLM:
         evidence = seen or ["s0001"]
         slots = []
         for i in range(n):
-            cited = [evidence[i % len(evidence)]]
+            cited = [evidence[i * len(evidence) // n]]      # spread over what was read
             if mode == "invent":
                 cited = ["s9999"]
             slots.append({

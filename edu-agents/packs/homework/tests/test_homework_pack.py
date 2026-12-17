@@ -58,6 +58,31 @@ def test_accept_rules(edit: Any, problem: str) -> None:
         assert any(problem in p for p in m["interrupt"]["problems"]), m["interrupt"]["problems"]
 
 
+def test_at_most_three_questions_per_topic() -> None:
+    with DryRun() as dry:
+        m = plan_review(dry, {"question_count": 4, "grade": 7, "question_types": ["single_choice"]})
+        plan = m["interrupt"]["plan"]
+        assert m["interrupt"]["problems"] == []          # the fixed-step plan spreads over both topics
+        for s in plan["slots"]:
+            s["evidence"] = list(plan["slots"][0]["evidence"])
+        dry.resume(m, "edit", {"plan": plan})
+        m = dry.wait(m["id"])
+        assert any("at most 3 questions may come from one topic" in p and "at least 2 topics" in p
+                   for p in m["interrupt"]["problems"]), m["interrupt"]["problems"]
+
+
+def test_class_times_merge_neighbouring_segments() -> None:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("hw_exporters", PACK / "exporters.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    class_times = mod.class_times
+    ref = lambda i, a, b: {"locator": {"kind": "segment", "seg_id": i, "start_s": a, "end_s": b}}  # noqa: E731
+    art = {"evidence": [ref("s1", 192, 200), ref("s2", 202, 220), ref("s3", 605, 620), ref("s4", 3700, 3710)]}
+    assert class_times(["s3", "s1", "s2", "s4"], art) == "03:12-03:40, 10:05-10:20, 1:01:40-1:01:50"
+    assert class_times(["s9"], art) == "s9"
+
+
 def _bank_item(dry: DryRun) -> Any:
     from edu_agents.models import MaterialDraft, Source
     return dry.services.store.put(MaterialDraft(type="core.item", title="bank q", source=Source(kind="upload"), fields={

@@ -10,7 +10,8 @@ Rules:
 - Every slot cites the segment IDs (e.g. s0042) that support it. Cite only IDs that a tool returned to you
   in this conversation. Invented IDs are rejected.
 - Follow the teacher's parameters exactly: the number of questions, the question types and the difficulty range.
-- Cover the main content of the lesson. If the teacher gave a goal, weight the plan toward it.
+- Cover the main content of the lesson. At most 3 questions may come from one topic, so N questions need at least
+  N/3 topics (rounded up). If the teacher gave a goal, weight the plan toward it within that limit.
 - Do not repeat the same knowledge point with the same question type.
 - To reuse an approved question from the item bank, set "source": "bank" and its "bank_item_id".
 - Ask the teacher only when the request cannot be planned without an answer. You may ask at most once.
