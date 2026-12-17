@@ -270,6 +270,12 @@ class DownloadProgress:
                 super().refresh(*args, **kwargs)
                 self._report()
 
+            def close(self):
+                # tqdm's iterator flushes its final count to n without calling update().
+                if not self.disable and self.unit != "B":
+                    self._report()
+                super().close()
+
         return ProgressTqdm
 
     def ms_callback_class(self):

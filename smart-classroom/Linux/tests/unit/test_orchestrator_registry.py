@@ -40,21 +40,19 @@ def test_request_cancel_sets_event():
         _clear()
 
 
-def test_request_cancel_stops_va_service():
+def test_request_cancel_prevents_next_audio_stage():
     _clear()
     with orchestrator._RUNNING_LOCK:
         orchestrator._RUNNING["s1"] = _new_task()
-    class FakeVA:
-        def __init__(self):
-            self.stopped = False
-        def stop_all_pipelines(self, timeout=None):
-            self.stopped = True
-    va = FakeVA()
-    with orchestrator._RUNNING_LOCK:
-        orchestrator._RUNNING["s1"].va_service = va
     try:
-        orchestrator.request_cancel("s1")
-        assert va.stopped is True
+        with patch.object(orchestrator, "Pipeline") as pipeline, patch.object(
+            orchestrator, "session_store"
+        ) as store:
+            assert orchestrator.request_cancel("s1")
+            orchestrator._run_inner("s1", {}, ["summarize"])
+            pipeline.return_value.run_summarizer.assert_not_called()
+            store.SessionStore.mark_cancelled.assert_called_once_with("s1")
+            store.SessionStore.mark_completed.assert_not_called()
     finally:
         _clear()
 

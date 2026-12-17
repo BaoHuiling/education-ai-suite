@@ -102,10 +102,11 @@ class TestAudioAnalyzerConfig(unittest.TestCase):
                     "AUDIO_ANALYZER__MODELS__ASR__PROVIDER": "old-provider",
                     "AUDIO_ANALYZER__MODELS__ASR__MODELS_BASE_PATH": "analyzer-models",
                 })
+                # Windows execvp splits a space-containing -c argument. Pass the probe on stdin.
                 result = subprocess.run(
-                    [sys.executable, str(ROOT / "docker/audio_analyzer_config.py"), sys.executable, "-c",
-                     "import json, os; print(json.dumps({key: value for key, value in os.environ.items() "
-                     "if key.startswith('AUDIO_ANALYZER__MODELS__ASR__')}))"],
+                    [sys.executable, str(ROOT / "docker/audio_analyzer_config.py"), sys.executable, "-"],
+                    input="import json, os; print(json.dumps({key: value for key, value in os.environ.items() "
+                          "if key.startswith('AUDIO_ANALYZER__MODELS__ASR__')}))",
                     env=environment, capture_output=True, text=True, check=True,
                 )
                 values = json.loads(result.stdout)

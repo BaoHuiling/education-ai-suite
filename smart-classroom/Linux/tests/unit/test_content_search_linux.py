@@ -57,11 +57,11 @@ def test_dev_ui_uses_same_origin_app_proxy():
     assert "'/api/v1': {\n        target: 'http://127.0.0.1:8000'" in vite
 
 
-def test_search_defaults_do_not_require_app_gpu_runtime():
+def test_search_defaults_use_cpu_for_embeddings_and_gpu_for_reranking():
     config = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8-sig"))
     ingest = config["content_search"]["file_ingest"]
     assert ingest["doc_embedding_device"] == "CPU"
-    assert ingest["reranker"]["device"] == "CPU"
+    assert ingest["reranker"]["device"] == "GPU"
 
 
 def test_setup_waits_for_search_before_starting_ui():
