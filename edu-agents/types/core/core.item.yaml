@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# yaml-language-server: $schema=../../docs/schemas/type-manifest.schema.json
+api_version: 1
+id: core.item
+version: 1
+title: {zh-CN: 题目, en-US: Question item}
+fields_schema: schemas/core.item.fields.json
+locators: [item, whole]
+pii: false

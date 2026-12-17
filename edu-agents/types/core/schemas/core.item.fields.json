@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "stem": {"type": "string", "minLength": 1},
+    "type": {"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "short_answer"]},
+    "options": {"type": "array", "items": {"type": "string"}},
+    "answer": {"type": "string"},
+    "explanation": {"type": "string"},
+    "difficulty": {"enum": ["basic", "medium", "advanced"]},
+    "knowledge_points": {"type": "array", "items": {"type": "string"}},
+    "subject": {"type": "string"},
+    "grade": {"type": "integer", "minimum": 1, "maximum": 12},
+    "language": {"type": "string"},
+    "source": {"type": "string"},
+    "status": {"enum": ["draft", "approved", "retired"]}
+  },
+  "required": ["stem", "type", "answer"],
+  "additionalProperties": false
+}

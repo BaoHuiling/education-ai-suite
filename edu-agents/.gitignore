@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+*.egg-info/
+build/
+.dev-data/
+.pytest_cache/
+.ruff_cache/
+.env

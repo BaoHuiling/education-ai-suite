@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# yaml-language-server: $schema=../../docs/schemas/pack-manifest.schema.json
+# #106: homework / quiz draft from a Smart Classroom session (contracts §5.1, runtime §10).
+api_version: 1
+id: homework
+version: 0.1.0
+title: {zh-CN: 课后作业 / 小测, en-US: Homework / quiz}
+description: {zh-CN: 根据课堂内容生成作业或小测草稿, en-US: Draft homework or a quiz from a class session}
+mode: mission
+inputs:
+  - {name: session, type: sc.session, required: true, select: picker}
+  - {name: bank, type: core.item, required: false, multiple: true, select: query}
+params_schema: schemas/params.json      # question_count 1-10, question_types, difficulty, subject, grade
+plan_schema: schemas/plan.json
+tools: [session_get_topics, session_get_summary, session_search_transcript, session_get_segments,
+        item_search, item_generate, item_revise, assessment_validate]
+planner:
+  kind: llm
+  fallback: scripted                    # used when the LLM planner fails (runtime §7.4)
+  scripted_steps: [session_get_topics, session_get_segments]
+writes: true
+critic: llm                             # blind solve (runtime §10.3)
+roles:
+  planner: {profile: default, temperature: 0.2, enable_thinking: false, max_tokens: 1500}
+  writer:  {profile: default, temperature: 0.7, enable_thinking: false, max_tokens: 1500}
+  critic:  {profile: default, temperature: 0.0, enable_thinking: false, max_tokens: 1200}
+budget: {llm_calls: 16, wall_s: 600}
+limits:
+  max_turns: 8
+  max_invalid_outputs: 2
+  max_no_progress: 2
+  max_questions: 1
+  max_replans: 1
+  max_rewrites: 2
+  teacher_rounds: 5
+  round_wall_s: 300
+review:
+  plan_review: optional
+  output_review: required
+outputs:
+  - {type: core.assessment, exports: [md, json]}   # docx: next build
+hooks: edu_agents_homework.hooks:HomeworkHooks
+locales: [zh-CN, en-US]
+prompts: prompts/
+privacy: {reads_pii: true}

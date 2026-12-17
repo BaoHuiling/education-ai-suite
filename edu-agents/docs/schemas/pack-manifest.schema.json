@@ -1,0 +1,530 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$defs": {
+    "Budget": {
+      "additionalProperties": false,
+      "description": "What the first round of a mission may spend. Each teacher round tops the call budget up.",
+      "properties": {
+        "llm_calls": {
+          "default": 16,
+          "description": "LLM calls for the first round: planner + writes + critic.",
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Llm Calls",
+          "type": "integer"
+        },
+        "wall_s": {
+          "default": 600,
+          "description": "Running time in seconds of the first round. Waiting for the teacher does not count.",
+          "exclusiveMinimum": 0,
+          "title": "Wall S",
+          "type": "number"
+        }
+      },
+      "title": "Budget",
+      "type": "object"
+    },
+    "InputSlot": {
+      "additionalProperties": false,
+      "description": "One input the teacher gives the agent, e.g. a class session.",
+      "properties": {
+        "name": {
+          "description": "Slot name used in POST /missions \"inputs\", e.g. \"session\".",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "description": "Material type of the input, e.g. \"sc.session\" or \"core.item\". It must be installed (types/).",
+          "title": "Type",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "description": "The mission cannot start without it.",
+          "title": "Required",
+          "type": "boolean"
+        },
+        "multiple": {
+          "default": false,
+          "description": "The slot takes a list of materials.",
+          "title": "Multiple",
+          "type": "boolean"
+        },
+        "select": {
+          "default": "picker",
+          "description": "How the UI fills it: the teacher picks, the agent queries the store, or the geo profile provides it.",
+          "enum": [
+            "picker",
+            "query",
+            "from_geo"
+          ],
+          "title": "Select",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "title": "InputSlot",
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "description": "Runtime limits (runtime §7.2). Missing keys take these defaults.",
+      "properties": {
+        "max_turns": {
+          "default": 8,
+          "description": "LLM planner turns per plan.",
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Turns",
+          "type": "integer"
+        },
+        "max_invalid_outputs": {
+          "default": 2,
+          "description": "Planner replies that are not a valid decision, before the fallback.",
+          "minimum": 1,
+          "title": "Max Invalid Outputs",
+          "type": "integer"
+        },
+        "max_no_progress": {
+          "default": 2,
+          "description": "Planner turns whose tool calls returned nothing new, before a forced finish.",
+          "minimum": 1,
+          "title": "Max No Progress",
+          "type": "integer"
+        },
+        "max_questions": {
+          "default": 1,
+          "description": "ask_teacher questions per mission.",
+          "minimum": 0,
+          "title": "Max Questions",
+          "type": "integer"
+        },
+        "max_replans": {
+          "default": 1,
+          "description": "Times check_plan or the critic may send the plan back to the LLM planner.",
+          "minimum": 0,
+          "title": "Max Replans",
+          "type": "integer"
+        },
+        "max_rewrites": {
+          "default": 2,
+          "description": "Automatic rewrites of the items that validate or the critic flagged.",
+          "minimum": 0,
+          "title": "Max Rewrites",
+          "type": "integer"
+        },
+        "teacher_rounds": {
+          "default": 5,
+          "description": "revise / regenerate / redirect rounds. After them the teacher can still edit, approve or reject.",
+          "minimum": 0,
+          "title": "Teacher Rounds",
+          "type": "integer"
+        },
+        "round_wall_s": {
+          "default": 300,
+          "description": "Running time in seconds of each teacher round.",
+          "exclusiveMinimum": 0,
+          "title": "Round Wall S",
+          "type": "number"
+        },
+        "recursion_limit": {
+          "default": 200,
+          "description": "LangGraph step limit per run: a safety net, not a budget.",
+          "minimum": 25,
+          "title": "Recursion Limit",
+          "type": "integer"
+        }
+      },
+      "title": "Limits",
+      "type": "object"
+    },
+    "OutputCfg": {
+      "additionalProperties": false,
+      "description": "One output of the agent.",
+      "properties": {
+        "type": {
+          "description": "Material type of the draft, e.g. \"core.assessment\". It must be installed (types/).",
+          "title": "Type",
+          "type": "string"
+        },
+        "exports": {
+          "description": "Export formats. \"json\" is built in; others need an exporter in the pack's exporters.py.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Exports",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "OutputCfg",
+      "type": "object"
+    },
+    "PlannerCfg": {
+      "additionalProperties": false,
+      "description": "Who makes the plan.",
+      "properties": {
+        "kind": {
+          "description": "llm: the LLM planner reads tools and submits a plan (nodes planner, tools, ask_teacher).\nscripted: the pack's scripted_plan hook makes it with fixed tool calls (node scripted_plan).",
+          "enum": [
+            "llm",
+            "scripted"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "fallback": {
+          "default": "none",
+          "description": "For kind llm: \"scripted\" uses scripted_plan when the LLM planner fails; \"none\" stops the mission.",
+          "enum": [
+            "scripted",
+            "none"
+          ],
+          "title": "Fallback",
+          "type": "string"
+        },
+        "scripted_steps": {
+          "description": "Tools scripted_plan may call (an allowlist; the hook chooses the arguments). Each must be in tools.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Scripted Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "PlannerCfg",
+      "type": "object"
+    },
+    "ReviewCfg": {
+      "additionalProperties": false,
+      "description": "Teacher review steps.",
+      "properties": {
+        "plan_review": {
+          "default": "off",
+          "description": "Stop for the teacher to approve, edit, redirect or reject the plan. \"optional\": only when the\nrequest sets review_plan: true.",
+          "enum": [
+            "off",
+            "optional",
+            "required"
+          ],
+          "title": "Plan Review",
+          "type": "string"
+        },
+        "output_review": {
+          "const": "required",
+          "default": "required",
+          "description": "The teacher always reviews the draft: approve, edit, revise, regenerate, redirect or reject.",
+          "title": "Output Review",
+          "type": "string"
+        }
+      },
+      "title": "ReviewCfg",
+      "type": "object"
+    },
+    "RoleCfg": {
+      "additionalProperties": false,
+      "description": "Model settings for one role.",
+      "properties": {
+        "profile": {
+          "default": "default",
+          "description": "LLM profile name from the backend settings (llm.profiles).",
+          "title": "Profile",
+          "type": "string"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sampling temperature; empty = the provider's default.",
+          "title": "Temperature"
+        },
+        "enable_thinking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ask the model to think first, if it supports it; empty = the provider's default.",
+          "title": "Enable Thinking"
+        },
+        "max_tokens": {
+          "default": 1024,
+          "description": "Default reply length limit for this role.",
+          "title": "Max Tokens",
+          "type": "integer"
+        }
+      },
+      "title": "RoleCfg",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "manifest.yaml of an agent pack (contracts §5.1). Guide: docs/pack-guide.md.",
+  "properties": {
+    "api_version": {
+      "const": 1,
+      "description": "Version of this manifest format.",
+      "title": "Api Version",
+      "type": "integer"
+    },
+    "id": {
+      "description": "Pack id; must equal the directory name. The pack's Python package is edu_agents_<id>.",
+      "pattern": "^[a-z][a-z0-9_]{1,40}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "version": {
+      "description": "Pack version (x.y.z). Recorded on every draft the pack makes.",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    },
+    "title": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Name shown to teachers, per locale.",
+      "propertyNames": {
+        "enum": [
+          "zh-CN",
+          "en-US"
+        ]
+      },
+      "title": "Title",
+      "type": "object"
+    },
+    "description": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "One-line description shown to teachers, per locale.",
+      "propertyNames": {
+        "enum": [
+          "zh-CN",
+          "en-US"
+        ]
+      },
+      "title": "Description",
+      "type": "object"
+    },
+    "mode": {
+      "default": "mission",
+      "description": "Which runtime template runs the pack. Only \"mission\" runs in this build.",
+      "enum": [
+        "mission",
+        "conversation",
+        "triggered"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "inputs": {
+      "description": "Materials the agent takes.",
+      "items": {
+        "$ref": "#/$defs/InputSlot"
+      },
+      "title": "Inputs",
+      "type": "array"
+    },
+    "params_schema": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Path in the pack of the JSON Schema for the mission params, e.g. schemas/params.json. The UI builds\nthe start form from it.",
+      "title": "Params Schema"
+    },
+    "plan_schema": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Path in the pack of the JSON Schema every plan must match (checked by check_plan).",
+      "title": "Plan Schema"
+    },
+    "tools": {
+      "description": "Tools the agent may use: core tools, or the pack's own from tools.py (named <id>_...).",
+      "items": {
+        "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+    },
+    "planner": {
+      "$ref": "#/$defs/PlannerCfg"
+    },
+    "writes": {
+      "default": true,
+      "description": "true: dispatch + write run the pack's work items. false: collect builds the draft from tool results.",
+      "title": "Writes",
+      "type": "boolean"
+    },
+    "critic": {
+      "default": "code",
+      "description": "llm: validate, then the pack's critique hook (an LLM check). code: validate only. off: no check.",
+      "enum": [
+        "llm",
+        "code",
+        "off"
+      ],
+      "title": "Critic",
+      "type": "string"
+    },
+    "roles": {
+      "additionalProperties": {
+        "$ref": "#/$defs/RoleCfg"
+      },
+      "description": "Model settings per role.",
+      "propertyNames": {
+        "enum": [
+          "planner",
+          "writer",
+          "critic"
+        ]
+      },
+      "title": "Roles",
+      "type": "object"
+    },
+    "budget": {
+      "$ref": "#/$defs/Budget",
+      "description": "LLM calls and running time of the first round."
+    },
+    "limits": {
+      "$ref": "#/$defs/Limits",
+      "description": "Loop limits; missing keys take the defaults."
+    },
+    "review": {
+      "$ref": "#/$defs/ReviewCfg"
+    },
+    "outputs": {
+      "description": "What the agent produces. A mission pack declares at least one.",
+      "items": {
+        "$ref": "#/$defs/OutputCfg"
+      },
+      "title": "Outputs",
+      "type": "array"
+    },
+    "hooks": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "module:Class of the pack's hooks, e.g. edu_agents_<id>.hooks:MyHooks. Empty: DefaultHooks.",
+      "title": "Hooks"
+    },
+    "locales": {
+      "description": "Languages the pack supports; prompts/<locale>/ must exist for each.",
+      "items": {
+        "enum": [
+          "zh-CN",
+          "en-US"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Locales",
+      "type": "array"
+    },
+    "prompts": {
+      "default": "prompts/",
+      "description": "Directory in the pack with one folder per locale.",
+      "title": "Prompts",
+      "type": "string"
+    },
+    "privacy": {
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "description": "Privacy declarations, e.g. reads_pii: true when the agent reads student data.",
+      "title": "Privacy",
+      "type": "object"
+    },
+    "memory": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "conversation mode only (validated, not run in this build).",
+      "title": "Memory"
+    },
+    "triggers": {
+      "anyOf": [
+        {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "triggered mode only (validated, not run in this build).",
+      "title": "Triggers"
+    },
+    "schedule": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "triggered mode only (validated, not run in this build).",
+      "title": "Schedule"
+    }
+  },
+  "required": [
+    "api_version",
+    "id",
+    "version",
+    "title",
+    "locales"
+  ],
+  "title": "edu-agents pack manifest",
+  "type": "object"
+}
