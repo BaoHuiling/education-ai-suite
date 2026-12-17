@@ -88,6 +88,7 @@ def _vlm(pipe, speculative=None):
     vlm._speculative = speculative
     vlm._tool_calls = True
     vlm._xml_tool_calls = False
+    vlm._stop_token_ids = set()
     vlm._plan = None
     vlm._status = {}
     return vlm
@@ -212,6 +213,22 @@ def test_plain_generation_config_is_unchanged():
     assert config.max_new_tokens == 8 and config.do_sample is True
     assert not config.num_assistant_tokens  # 0 before 2026.4, None after
     assert config.presence_penalty == 0.0 and config.repetition_penalty == 1.0
+
+
+def test_stop_tokens_include_the_tokenizer_end_of_turn():
+    # Qwen3.5: generation_config.json ends at <|endoftext|>, the tokenizer's EOS is <|im_end|>.
+    pipe = SimpleNamespace(
+        get_generation_config=lambda: SimpleNamespace(stop_token_ids={248044}, eos_token_id=248044),
+        get_tokenizer=lambda: SimpleNamespace(get_eos_token_id=lambda: 248046),
+    )
+    assert text_gen_vlm._stop_token_ids(pipe) == {248044, 248046}
+
+
+def test_every_generation_config_stops_at_the_end_of_turn():
+    vlm = _vlm(_Pipe())
+    vlm._stop_token_ids = {248044, 248046}
+    assert set(vlm._generation_config(8, None).stop_token_ids) == {248044, 248046}
+    assert set(vlm._generation_config(8, 0.5, sampling={"top_p": 0.8}).stop_token_ids) == {248044, 248046}
 
 
 def test_request_sampling_reaches_the_generation_config():

@@ -45,6 +45,27 @@ _PLAIN_DECISION: Optional[str] = None
 _sanitize = sanitize_detail
 
 
+def _stop_token_ids(pipe) -> set:
+    """Token ids that end a reply: the model's EOS ids and the tokenizer's EOS.
+
+    They can differ: Qwen3.5's ``generation_config.json`` lists only
+    ``<|endoftext|>``, while its tokenizer's EOS is ``<|im_end|>``, the token
+    that closes a chat turn.
+    """
+    ids = set()
+    try:
+        config = pipe.get_generation_config()
+        ids |= set(config.stop_token_ids)
+        ids.add(config.eos_token_id)
+    except Exception as exc:  # noqa: BLE001 - keep the pipeline's own default
+        logger.warning("Could not read the model's stop tokens: %s", exc)
+    try:
+        ids.add(pipe.get_tokenizer().get_eos_token_id())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not read the tokenizer's EOS token: %s", exc)
+    return {i for i in ids if isinstance(i, int) and i >= 0}
+
+
 class VLMTextGen:
     """Warm ``ov_genai.VLMPipeline`` fronting the ``text_gen`` capability."""
 
@@ -60,6 +81,7 @@ class VLMTextGen:
         self._speculative: Optional[SpeculativeSettings] = None
         self._tool_calls = False
         self._xml_tool_calls = False
+        self._stop_token_ids: set = set()
         self._status: dict = {}
         self._load_config()
         self._load()
@@ -204,6 +226,7 @@ class VLMTextGen:
                 "OpenVINO pipeline tokenizer.", exc
             )
             self.tokenizer = self._pipe.get_tokenizer()
+        self._stop_token_ids = _stop_token_ids(self._pipe)
         self._tool_calls = self._detect_tool_support()
         try:
             timings["warmup_s"] = self._warm_up()
@@ -455,6 +478,10 @@ class VLMTextGen:
         for key, value in (sampling or {}).items():
             kwargs[key] = int(value) if key == "top_k" else float(value)
         config = ov_genai.GenerationConfig(**kwargs)
+        if self._stop_token_ids:
+            # A fresh config only gets the EOS from generation_config.json, which can
+            # miss the end-of-turn token; then a reply runs on into invented turns.
+            config.stop_token_ids = set(self._stop_token_ids)
         if self._speculative is not None:
             # Greedy verification with a fixed draft window; the runtime owns
             # drafting and acceptance.
