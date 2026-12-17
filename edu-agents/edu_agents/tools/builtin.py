@@ -12,6 +12,7 @@ import json
 import re
 from typing import Any, Literal
 
+import json_repair
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from ..llm import ChatRequest
@@ -263,7 +264,14 @@ def parse_json(content: str) -> Any:
     start = min((i for i in (text.find("{"), text.find("[")) if i >= 0), default=-1)
     if start < 0:
         raise ValueError("no JSON in the reply")
-    return json.JSONDecoder().raw_decode(text[start:])[0]
+    try:
+        return json.JSONDecoder().raw_decode(text[start:])[0]
+    except ValueError:
+        # small models drop commas, leave trailing ones or stop mid-object; repair only what strict parsing rejects
+        fixed = json_repair.loads(text[start:])
+        if not isinstance(fixed, dict | list) or not fixed:
+            raise ValueError("the reply is not valid JSON and could not be repaired") from None
+        return fixed
 
 
 def _normalize_item(raw: Any) -> dict[str, Any] | None:

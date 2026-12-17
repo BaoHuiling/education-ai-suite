@@ -40,3 +40,38 @@ def test_one_unreadable_item_does_not_drop_the_others() -> None:
     assert _normalize_item({"slot_id": "q1", "type": "essay", "stem": "s", "answer": "a"}) is None
     assert _normalize_item("q2") is None
     assert _normalize_item({"slot_id": "q3", "type": "true_false", "stem": "s", "answer": "true"}) is not None
+
+
+# Run 9 (2026-12-17), shortened: the options lost the commas between them, so strict JSON parsing failed
+# and the whole batch had to be written again.
+MISSING_COMMAS = """{
+  "items": [
+    {
+      "slot_id": "q1",
+      "type": "single_choice",
+      "stem": "According to the text, what is the primary result of thoughts of doubt and fear?",
+      "options": [
+        "A. They lead to increased energy and power."
+        "B. They cause thoughts to cease and lead to failure."
+        "C. They help achieve a justly ordered universe."
+        "D. They are neutral and have no effect on outcomes."
+      ],
+      "answer": "B",
+      "evidence": ["s0423", "s0424", "s0425"]
+    }
+  ]
+}"""
+
+
+def test_a_reply_with_missing_commas_is_repaired() -> None:
+    q1 = _normalize_item(parse_json(MISSING_COMMAS)["items"][0])
+    assert [o[:2] for o in q1["options"]] == ["A.", "B.", "C.", "D."]
+    assert q1["answer"] == "B" and q1["evidence"] == ["s0423", "s0424", "s0425"]
+
+
+def test_valid_json_is_read_strictly_and_garbage_still_fails() -> None:
+    import pytest
+    assert parse_json('Here you go: {"items": []} and some trailing words') == {"items": []}
+    for bad in ("no json here", "{", "{,}"):
+        with pytest.raises(ValueError):
+            parse_json(bad)

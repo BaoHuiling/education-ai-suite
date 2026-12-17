@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -32,6 +33,9 @@ SESSION = "sc.session"
 OBJECTIVE = ("single_choice", "multiple_choice", "true_false", "fill_blank")
 BATCH = 2                       # slots per write call (runtime §10.2; tuned in M2)
 PER_TOPIC = 3                   # at most this many generated questions per topic (coverage)
+SAME_PASSAGE = 0.5              # cited passages this similar are the same content said twice (live calibration)
+SAME_STEM = 0.6                 # question stems this similar are the same question (live calibration)
+MIN_SHINGLES = 8                # shorter texts give noisy scores and are not compared
 EDITABLE = ("type", "stem", "options", "answer", "explanation", "knowledge_point", "difficulty")
 
 
@@ -58,6 +62,17 @@ MSG = {
 def _fmt(s: float) -> str:
     s = int(s)
     return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def _shingles(text: str, n: int = 3) -> set[str]:
+    """Word n-grams; each CJK character counts as a word, so zh-CN and en-US text compare alike."""
+    words = re.findall(r"[\u3400-\u9fff]|[^\W_]+", text.lower())
+    return {" ".join(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def _overlap(a: set[str], b: set[str]) -> float:
+    """Share of the smaller set found in the other; robust to the two texts being cut differently."""
+    return len(a & b) / min(len(a), len(b)) if a and b else 0.0
 
 
 class HomeworkHooks(DefaultHooks):
@@ -110,10 +125,17 @@ class HomeworkHooks(DefaultHooks):
         topics = ctx.call_tool("session_get_topics", {}).data.get("topics") or []
         topics = sorted(topics, key=lambda t: t["end_s"] - t["start_s"], reverse=True)
         groups: list[list[str]] = [t["seg_ids"][:6] for t in topics if t.get("seg_ids")]
+        segs = self._segments(ctx)
         if not groups:
-            segs = self._segments(ctx)
             step = max(1, len(segs) // max(1, n))
             groups = [[s["seg_id"] for s in segs[i:i + 6]] for i in range(0, len(segs), step)][:n] or [[segs[0]["seg_id"]]]
+        texts = {s["seg_id"]: s["text"] for s in segs}
+        kept: list[tuple[list[str], set[str]]] = []
+        for g in groups:   # skip a topic whose opening repeats one already chosen (a passage read twice)
+            text = _shingles(" ".join(texts.get(i, "") for i in g[:3]))
+            if not any(_same(text, other, SAME_PASSAGE) for _, other in kept):
+                kept.append((g, text))
+        groups = [g for g, _ in kept]
         slots = []
         for i in range(n):
             ids = groups[i % len(groups)]
@@ -145,6 +167,7 @@ class HomeworkHooks(DefaultHooks):
                 if item is None or item.fields.get("status", "approved") != "approved":
                     problems.append(f"{s['id']}: bank item {s.get('bank_item_id')} is not an approved item in the bank")
         problems += self._coverage(slots, ctx)
+        problems += self._repeats(slots, ctx)
         kps = [(s.get("knowledge_point") or "", s["type"]) for s in slots if s.get("knowledge_point")]
         distinct = {k for k, _ in kps}
         if len(kps) != len(set(kps)) and len(slots) <= len(distinct):
@@ -170,6 +193,21 @@ class HomeworkHooks(DefaultHooks):
         return [f"{', '.join(ids)} all cite topic {tid}; at most {cap} questions may come from one topic, "
                 f"so {len(gen)} questions need at least {need} topics. Move some to other topics."
                 for tid, ids in by_topic.items() if len(ids) > cap]
+
+    def _repeats(self, slots: list[dict[str, Any]], ctx: Ctx) -> list[str]:
+        """Two slots that cite different places with the same text (a passage read or quoted twice)
+        would get the same question. Several slots on the very same segments are allowed."""
+        segs = {s["seg_id"]: s for s in self._segments(ctx)}
+        gen = [(s, [str(e) for e in s.get("evidence", []) if str(e) in segs]) for s in slots if s.get("source") != "bank"]
+        text = {s["id"]: _shingles(" ".join(segs[e]["text"] for e in ids)) for s, ids in gen}
+        problems = []
+        for k, (a, ea) in enumerate(gen):
+            for b, eb in gen[k + 1:]:
+                if ea and eb and not set(ea) & set(eb) and _same(text[a["id"]], text[b["id"]], SAME_PASSAGE):
+                    problems.append(f"{a['id']} ({_fmt(segs[ea[0]]['start_s'])}) and {b['id']} "
+                                    f"({_fmt(segs[eb[0]]['start_s'])}) cite the same content said twice in the "
+                                    "class, so they would get the same question. Pick different content for one.")
+        return problems
 
     def cited(self, plan: dict[str, Any]) -> list[str]:
         out = []
@@ -242,9 +280,10 @@ class HomeworkHooks(DefaultHooks):
         res = ctx.call_tool("assessment_validate", {
             "items": cand.content.get("items", []), "plan": cand.content.get("plan", {}),
             "question_types": ctx.params.get("question_types", [])})
+        repeats = Critique(items=_repeated_questions(cand.content.get("items", [])))
         if not res.ok:
-            return Critique(warnings=["structural check could not run"])
-        return Critique(items=res.data.get("items", {}), general=res.data.get("general", []))
+            return Critique(warnings=["structural check could not run"]).merged(repeats)
+        return Critique(items=res.data.get("items", {}), general=res.data.get("general", [])).merged(repeats)
 
     def critique(self, cand: Candidate, ctx: Ctx) -> Critique:
         """Blind solve: the critic answers without the key; code compares (runtime §10.3)."""
@@ -326,6 +365,27 @@ class HomeworkHooks(DefaultHooks):
         title = f"{ctx.agent_title()} · {m.title if m else ''}".strip(" ·")
         return ArtifactDraft(type="core.assessment", title=title, fields=fields, content=cand.content,
                              evidence=cand.evidence)
+
+
+def _same(a: set[str], b: set[str], threshold: float) -> bool:
+    return min(len(a), len(b)) >= MIN_SHINGLES and _overlap(a, b) >= threshold
+
+
+def _repeated_questions(items: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """Written questions that ask the same thing. The later one is rewritten; a bank question is
+    never the one rewritten (it cannot be)."""
+    stems = [_shingles(it.get("stem", "")) for it in items]
+    found: dict[str, list[str]] = {}
+    for k, it in enumerate(items):
+        for j in range(k):
+            if not _same(stems[k], stems[j], SAME_STEM):
+                continue
+            target, other = (it, items[j]) if not it.get("bank_item_id") else (items[j], it)
+            if target.get("bank_item_id") or target["slot_id"] in found:
+                continue
+            found[target["slot_id"]] = [f"nearly the same question as {other['slot_id']} "
+                                        f"(\"{other.get('stem', '')[:80]}\"); ask about a different point"]
+    return found
 
 
 def _same_answer(qtype: str, given: Any, key: Any) -> bool:

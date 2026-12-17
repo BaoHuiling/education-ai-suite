@@ -146,6 +146,7 @@ class MockLLM:
         spec = _block(req, "SPEC:")
         slots = spec.get("slots", []) if isinstance(spec, dict) else []
         bad = self.behaviour.get("writer") == "bad_answer_first"
+        same = self.behaviour.get("writer") == "same_question_first"   # every first version asks the same thing
         feedback = spec.get("feedback", {}) if isinstance(spec, dict) else {}
         items = []
         for slot in slots:
@@ -157,9 +158,12 @@ class MockLLM:
                       "fill_blank": "14", "short_answer": "Set up equations and solve."}.get(qtype, "B")
             if bad and gen == 1 and sid == "q1" and options:   # q1's first version only (writes run in any order)
                 answer = "E"           # not among the options: validate flags it
+            stem = f"[{sid} v{gen}] {slot.get('intent') or 'question'}" + (f" ({feedback[sid]})" if sid in feedback else "")
+            if same and gen == 1:
+                stem = f"[{sid} v1] A cage holds chickens and rabbits with 35 heads and 94 feet; how many rabbits are there?"
             items.append({
                 "slot_id": sid, "type": qtype,
-                "stem": f"[{sid} v{gen}] {slot.get('intent') or 'question'}" + (f" ({feedback[sid]})" if sid in feedback else ""),
+                "stem": stem,
                 "options": options, "answer": answer, "explanation": "Follows from the worked example.",
                 "knowledge_point": slot.get("knowledge_point", ""), "difficulty": slot.get("difficulty", "basic"),
                 "evidence": slot.get("evidence", []),
