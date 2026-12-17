@@ -211,6 +211,20 @@ def test_parse_completion_normalizes_both_qwen_syntaxes(text):
     assert json.loads(call["function"]["arguments"]) == {"city": "Paris", "days": 2}
 
 
+def test_xml_value_of_an_optional_parameter_is_read_as_json():
+    # Optional[list[str]] as most generators write it: no top-level type.
+    segments = {"type": "function", "function": {"name": "get_segments", "parameters": {
+        "type": "object", "properties": {
+            "ids": {"anyOf": [{"type": "array", "items": {"type": "string"}, "maxItems": 40},
+                              {"type": "null"}]},
+            "note": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}}}
+    tools = tc.normalize_tools([segments])
+    text = ('<tool_call>\n<function=get_segments>\n<parameter=ids>\n["s1", "s2"]\n</parameter>\n'
+            '<parameter=note>\n[draft]\n</parameter>\n</function>\n</tool_call>')
+    turn = tc.parse_completion(text, tools, tc.resolve_tool_choice(None, tools))
+    assert json.loads(turn.tool_calls[0]["function"]["arguments"]) == {"ids": ["s1", "s2"], "note": "[draft]"}
+
+
 def test_plain_text_turn_finishes_with_stop():
     turn = tc.parse_completion("It is sunny.", _tools(), _choice())
     assert turn.finish_reason == "stop" and turn.tool_calls == []
