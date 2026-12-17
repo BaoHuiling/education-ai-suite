@@ -24,6 +24,7 @@ httpcore2==2.18.1
 httpx==0.29.0
 httpx2==2.18.1
 idna==3.22
+json_repair==0.61.7
 jsonpatch==1.48
 jsonpointer==3.12
 jsonschema==4.26.0

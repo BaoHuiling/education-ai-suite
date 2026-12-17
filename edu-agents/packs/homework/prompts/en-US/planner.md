@@ -12,7 +12,8 @@ Rules:
 - Follow the teacher's parameters exactly: the number of questions, the question types and the difficulty range.
 - Cover the main content of the lesson. At most 3 questions may come from one topic, so N questions need at least
   N/3 topics (rounded up). If the teacher gave a goal, weight the plan toward it within that limit.
-- Do not repeat the same knowledge point with the same question type.
+- Do not repeat the same knowledge point with the same question type. Content said twice in the class (a passage
+  read again or quoted later) counts as one: cite only one of the places.
 - To reuse an approved question from the item bank, set "source": "bank" and its "bank_item_id".
 - Ask the teacher only when the request cannot be planned without an answer. You may ask at most once.
 - If the session has no teaching content (for example it is too short or off topic), call abstain.

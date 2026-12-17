@@ -83,6 +83,77 @@ def test_class_times_merge_neighbouring_segments() -> None:
     assert class_times(["s9"], art) == "s9"
 
 
+def _hooks(segments: list[dict[str, Any]]) -> Any:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("hw_hooks", PACK / "hooks.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class Hooks(mod.HomeworkHooks):
+        def _segments(self, ctx: Any) -> list[dict[str, Any]]:
+            return segments
+    return mod, Hooks()
+
+
+READING = "A man is literally what he thinks, his character being the complete sum of all his thoughts."
+SEGMENTS = [
+    {"seg_id": "s1", "start_s": 60, "end_s": 70, "text": READING},
+    {"seg_id": "s2", "start_s": 400, "end_s": 410, "text": "Circumstance does not make the man; it reveals him to himself."},
+    {"seg_id": "s3", "start_s": 3300, "end_s": 3310, "text": "a man is literally what he thinks his character being the "
+                                                             "complete sum of all his thought"},
+]
+
+
+def _slot(sid: str, evidence: list[str], **kw: Any) -> dict[str, Any]:
+    return {"id": sid, "type": "single_choice", "difficulty": "basic", "source": "generate", "bank_item_id": None,
+            "evidence": evidence, **kw}
+
+
+def test_two_slots_on_a_passage_read_twice_are_a_plan_problem() -> None:
+    _, hooks = _hooks(SEGMENTS)
+    problems = hooks._repeats([_slot("q1", ["s1"]), _slot("q2", ["s2"]), _slot("q3", ["s3"])], None)
+    assert len(problems) == 1 and problems[0].startswith("q1 (01:00) and q3 (55:00) cite the same content")
+    # several questions on the very same segments stay allowed (the per-topic cap limits them)
+    assert hooks._repeats([_slot("q1", ["s1"]), _slot("q2", ["s1"])], None) == []
+
+
+def test_the_fixed_step_plan_skips_a_topic_that_repeats_another() -> None:
+    from types import SimpleNamespace
+    _, hooks = _hooks(SEGMENTS)
+    topics = [{"topic_id": "t1", "start_s": 0, "end_s": 300, "seg_ids": ["s1"]},
+              {"topic_id": "t2", "start_s": 300, "end_s": 3000, "seg_ids": ["s2"]},
+              {"topic_id": "t3", "start_s": 3000, "end_s": 3600, "seg_ids": ["s3"]}]
+
+    def call_tool(name: str, args: dict[str, Any]) -> Any:
+        return SimpleNamespace(data={"topics": topics} if name == "session_get_topics" else {"seg_ids": args["seg_ids"]})
+    ctx = SimpleNamespace(params={"question_count": 4}, call_tool=call_tool)
+    plan = hooks.scripted_plan(ctx)
+    cited = {e for s in plan["slots"] for e in s["evidence"]}
+    assert cited == {"s2", "s3"}            # t1 (s1) repeats the longer t3, so only one of them is used
+    assert hooks._repeats(plan["slots"], ctx) == []
+
+
+def test_repeated_questions_rewrite_the_later_one_never_a_bank_item() -> None:
+    mod, _ = _hooks([])
+    q = "A cage holds chickens and rabbits with 35 heads and 94 feet; how many rabbits are there?"
+    items = [{"slot_id": "q1", "stem": q}, {"slot_id": "q2", "stem": "Why does the teacher check the answer?"},
+             {"slot_id": "q3", "stem": q.replace("how many", "how many of them")}]
+    assert list(mod._repeated_questions(items)) == ["q3"]
+    items[2]["bank_item_id"] = "mat_1"
+    assert list(mod._repeated_questions(items)) == ["q1"]
+
+
+def test_a_repeated_question_is_rewritten_before_the_draft() -> None:
+    with DryRun(behaviour={"writer": "same_question_first"}) as dry:
+        m = dry.start("homework", SESSION, {"question_count": 2, "grade": 7, "question_types": ["single_choice"]})
+        m = dry.wait(m["id"])
+        assert m["status"] == "waiting" and m["interrupt"]["kind"] == "output_review", m
+        items = dry.api("GET", f"/artifacts/{m['outputs'][0]['artifact_id']}").json()["content"]["items"]
+        assert items[0]["stem"].startswith("[q1 v1] A cage holds")
+        # the mock pastes the feedback (which quotes q1) into the stem, so it may take a second rewrite
+        assert not items[1]["stem"].startswith("[q2 v1]") and "nearly the same question as q1" in items[1]["stem"]
+
+
 def _bank_item(dry: DryRun) -> Any:
     from edu_agents.models import MaterialDraft, Source
     return dry.services.store.put(MaterialDraft(type="core.item", title="bank q", source=Source(kind="upload"), fields={

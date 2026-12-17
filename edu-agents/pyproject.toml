@@ -20,6 +20,7 @@ dependencies = [
     "pyyaml>=6",
     "jsonschema>=4.23",
     "httpx>=0.28",
+    "json-repair>=0.61,<1",
 ]
 
 [project.optional-dependencies]
