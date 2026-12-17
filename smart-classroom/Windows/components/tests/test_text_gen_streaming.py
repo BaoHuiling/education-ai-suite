@@ -231,6 +231,23 @@ def test_every_generation_config_stops_at_the_end_of_turn():
     assert set(vlm._generation_config(8, 0.5, sampling={"top_p": 0.8}).stop_token_ids) == {248044, 248046}
 
 
+def test_sampled_requests_get_fresh_seeds_unless_one_is_given():
+    vlm = _vlm(_Pipe())
+    seeds = {vlm._generation_config(8, 0.7).rng_seed for _ in range(5)}
+    assert len(seeds) > 1                                  # equal requests no longer share seed 0
+    assert vlm._generation_config(8, 0.7, sampling={"seed": 42}).rng_seed == 42
+    assert vlm._generation_config(8, 0.7, sampling={"seed": -1}).rng_seed == 2**32 - 1
+    assert vlm._generation_config(8, None).rng_seed == 0   # greedy: unchanged
+
+
+def test_speculative_pipeline_accepts_a_seed():
+    spec = SimpleNamespace(method="dflash", num_assistant_tokens=3)
+    vlm = _vlm(_Pipe(), speculative=spec)
+    vlm.generate("hi", stream=False, max_new_tokens=2, sampling={"seed": 7})
+    with pytest.raises(UnsupportedRequestError, match="presence_penalty"):
+        vlm.generate("hi", stream=False, max_new_tokens=2, sampling={"seed": 7, "presence_penalty": 1.0})
+
+
 def test_request_sampling_reaches_the_generation_config():
     captured = {}
 
