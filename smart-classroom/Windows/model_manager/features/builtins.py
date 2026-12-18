@@ -4,7 +4,9 @@ from utils.pipeline_catalog import FEATURE_IDS
 
 from .asr_feature import ASRFeature
 from .board_ocr_feature import BoardOCRFeature
+from .content_gen_feature import ContentGenFeature
 from .content_search_feature import ContentSearchFeature
+from .course_prep_feature import CoursePrepFeature
 from .grading_feature import GradingFeature
 from .mindmap_feature import MindmapFeature
 from .qa_feature import QAFeature
@@ -29,6 +31,8 @@ _IMPLEMENTATIONS = {
     "qa": QAFeature,
     "grading": GradingFeature,
     "report": ReportFeature,
+    "content_gen": ContentGenFeature,
+    "course_prep": CoursePrepFeature,
 }
 
 

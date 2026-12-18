@@ -247,6 +247,21 @@ body.electron .top-panel select {
   border-left: 3px solid var(--color-theme, #0071c5);
 }
 
+.nav-menu-list li.nav-menu-group {
+  padding: 0.6rem 1.25rem 0.25rem;
+  cursor: default;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #8a8a8a;
+  pointer-events: none;
+}
+
+.nav-menu-list li.nav-menu-group:hover {
+  background: transparent;
+}
+
 /* Keep all menu icons in their natural color always */
 .nav-menu-list .menu-icon {
   font-size: 1.25rem;

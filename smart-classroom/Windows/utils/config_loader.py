@@ -17,6 +17,8 @@ KNOWN_FEATURE_IDS = frozenset({
     "qa",
     "grading",
     "report",
+    "content_gen",
+    "course_prep",
 })
 
 def _dict_to_namespace(d):

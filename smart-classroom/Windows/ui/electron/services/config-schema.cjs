@@ -91,6 +91,12 @@ const FEATURE_GROUPS = [
     detail: 'Grade exam papers against a rubric. Adds a conversion environment and a layout detection model.',
     features: ['grading'],
   },
+  {
+    id: 'prep',
+    label: 'Course preparation',
+    detail: 'Turn teacher materials into a lesson plan and a summary before class.',
+    features: ['content_gen', 'course_prep'],
+  },
 ];
 
 // `onboarding` on a field: where the setup assistant shows it. A feature

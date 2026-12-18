@@ -74,6 +74,7 @@ UI is installed. Call `GET /features` to find out which features are enabled; th
 | `report` | `/report/*` |
 | `content_search`, `qa` | Starts the Content Search services on port 9011 |
 | `grading` | Starts the Grading service on port 9012 (Windows) |
+| `content_gen`, `course_prep` | `/api/v1/content-gen/*` and `/api/v1/course-prep/*` (Windows) |
 
 On Windows, the VA pipeline routes and `/class-statistics` are always mounted.
 
@@ -173,6 +174,28 @@ All paths are on port `8000` unless stated otherwise. The Windows and Linux colu
 | GET | `/board-ocr/ocr` | Board OCR records of a session | ✓ | – | [Board OCR API](board-ocr/board-ocr-api.md) |
 | GET | `/board-ocr/ocr/by-time` | Board OCR records for a time or range | ✓ | – | same |
 | POST | `/board-ocr/summary` | Summarize the board content | ✓ | – | same |
+
+### Course preparation
+
+| Method | Path | Purpose | Windows | Linux | Reference |
+|---|---|---|:-:|:-:|---|
+| GET | `/api/v1/course-prep/capabilities` | Supported formats, limits and defaults | ✓ | – | [Course Preparation API](course-prep/course-prep-api.md#general) |
+| POST / GET | `/api/v1/course-prep/courses` | Create / list courses | ✓ | – | [Courses](course-prep/course-prep-api.md#courses) |
+| GET / PATCH / DELETE | `/api/v1/course-prep/courses/{course_id}` | Read, update, delete a course | ✓ | – | same |
+| POST / GET | `/api/v1/course-prep/courses/{course_id}/materials` | Upload / list materials | ✓ | – | [Materials](course-prep/course-prep-api.md#materials) |
+| GET / DELETE | `/api/v1/course-prep/courses/{course_id}/materials/{material_id}[/text]` | Preview text / delete a material | ✓ | – | same |
+| GET / PUT | `/api/v1/course-prep/courses/{course_id}/outline` | Read / save the topic outline | ✓ | – | [Outline](course-prep/course-prep-api.md#outline) |
+| GET | `/api/v1/course-prep/courses/{course_id}/outputs` | Status of each output | ✓ | – | [Outputs](course-prep/course-prep-api.md#outputs-drafts) |
+| GET / PUT | `/api/v1/course-prep/courses/{course_id}/outputs/{kind}` | Read / save an edited draft | ✓ | – | same |
+| POST | `/api/v1/course-prep/courses/{course_id}/outputs/{kind}/revert` | Restore the original draft | ✓ | – | same |
+| POST | `/api/v1/course-prep/courses/{course_id}/outputs/{kind}/regenerate` | Regenerate one output | ✓ | – | same |
+| GET | `/api/v1/course-prep/courses/{course_id}/outputs/{kind}/export` | Download one output (docx, md, pdf) | ✓ | – | [Export](course-prep/course-prep-api.md#export) |
+| GET | `/api/v1/course-prep/courses/{course_id}/export` | Download all outputs as a zip | ✓ | – | same |
+| GET | `/api/v1/content-gen/capabilities` | Same as course-prep capabilities | ✓ | – | [Generation jobs](course-prep/course-prep-api.md#generation-jobs) |
+| POST | `/api/v1/content-gen/jobs` | Start a generation job | ✓ | – | same |
+| GET | `/api/v1/content-gen/jobs/{job_id}` | Job status | ✓ | – | same |
+| GET | `/api/v1/content-gen/jobs/{job_id}/events` | Job progress (NDJSON stream) | ✓ | – | same |
+| POST | `/api/v1/content-gen/jobs/{job_id}/cancel` | Cancel a job | ✓ | – | same |
 
 ### Document OCR
 

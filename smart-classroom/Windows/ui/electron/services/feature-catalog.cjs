@@ -17,6 +17,8 @@ const FEATURES = {
   qa: { label: 'Question answering', dependsOn: ['content_search'], stage: null, input: null, screen: 'content_search' },
   grading: { label: 'Grading', dependsOn: [], stage: null, input: null, screen: 'grading' },
   report: { label: 'Report', dependsOn: ['summary', 'mindmap', 'topic_segmentation', 'video_analytics'], stage: 'report', input: 'audio', screen: 'main' },
+  content_gen: { label: 'Content generation engine', dependsOn: [], stage: null, input: null, screen: null },
+  course_prep: { label: 'Course preparation', dependsOn: ['content_gen'], stage: null, input: null, screen: 'course_prep' },
 };
 
 // Feature id -> every feature whose presence drags it in, however deep.
@@ -31,6 +33,8 @@ const REQUIRED_BY = {
   qa: [],
   grading: [],
   report: [],
+  content_gen: ['course_prep'],
+  course_prep: [],
 };
 
 // Every pipeline stage, in run order.

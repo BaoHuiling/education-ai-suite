@@ -5,7 +5,7 @@
 // Written by Scripts/gen_catalog.py from utils/pipeline_catalog.py. Edit there and re-run it.
 
 /** Every feature the backend can expose. */
-export type FeatureId = 'asr' | 'summary' | 'mindmap' | 'topic_segmentation' | 'video_analytics' | 'board_ocr' | 'content_search' | 'qa' | 'grading' | 'report';
+export type FeatureId = 'asr' | 'summary' | 'mindmap' | 'topic_segmentation' | 'video_analytics' | 'board_ocr' | 'content_search' | 'qa' | 'grading' | 'report' | 'content_gen' | 'course_prep';
 
 /** The pipeline stages the session API knows about. */
 export type SessionStage = 'transcribe' | 'summarize' | 'mindmap' | 'va' | 'segmentation' | 'report';
@@ -14,9 +14,9 @@ export type SessionStage = 'transcribe' | 'summarize' | 'mindmap' | 'va' | 'segm
 export type PipelineInput = 'audio' | 'video';
 
 /** The screen a feature belongs to, for the app's auto-switch. */
-export type FeatureScreen = 'content_search' | 'grading' | 'main';
+export type FeatureScreen = 'content_search' | 'course_prep' | 'grading' | 'main';
 
-export const FEATURE_IDS: readonly FeatureId[] = ['asr', 'summary', 'mindmap', 'topic_segmentation', 'video_analytics', 'board_ocr', 'content_search', 'qa', 'grading', 'report'];
+export const FEATURE_IDS: readonly FeatureId[] = ['asr', 'summary', 'mindmap', 'topic_segmentation', 'video_analytics', 'board_ocr', 'content_search', 'qa', 'grading', 'report', 'content_gen', 'course_prep'];
 
 /**
  * Stage order, as the backend runs them. A session's table always carries every
@@ -78,6 +78,7 @@ export const FEATURES_BY_SCREEN: Readonly<Record<FeatureScreen, readonly Feature
   main: ['asr', 'summary', 'mindmap', 'topic_segmentation', 'video_analytics', 'report'],
   content_search: ['content_search', 'qa'],
   grading: ['grading'],
+  course_prep: ['course_prep'],
 };
 
 /** Every value a stage's status can take. */

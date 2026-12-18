@@ -3,6 +3,7 @@ import TopPanel from './components/TopPanel/TopPanel';
 import HeaderBar from './components/Header/Header';
 import Body from './components/common/Body';
 import GradingScreen from './components/Grading/GradingScreen';
+import CoursePrepScreen from './components/CoursePrep/CoursePrepScreen';
 import Footer from './components/Footer/Footer';
 import ReportPanel from './components/ReportPanel';
 import ServicesScreen from './components/Services/ServicesScreen';
@@ -29,7 +30,7 @@ import { FeatureGuard } from './utils/featureGuards';
 const App: React.FC = () => {
   const { t } = useTranslation();
   const [backendStatus, setBackendStatus] = useState<'checking' | 'available' | 'unavailable'>('checking');
-  const [activeScreen, setActiveScreen] = useState<'main' | 'content-search' | 'grading' | 'services' | 'config' | 'setup'>('main');
+  const [activeScreen, setActiveScreen] = useState<'main' | 'content-search' | 'grading' | 'course-prep' | 'services' | 'config' | 'setup'>('main');
   const [isReportOpen, setIsReportOpen] = useState(false);
   // Both slide over the workspace rather than replacing it, so looking up last
   // week's class does not take the teacher away from the one recording now.
@@ -62,6 +63,7 @@ const App: React.FC = () => {
     const hasMainFeature = guard.hasAnyFeatureForScreen('main');
     const hasContentSearchFeature = guard.hasAnyFeatureForScreen('content_search');
     const hasGradingFeature = guard.hasAnyFeatureForScreen('grading');
+    const hasCoursePrepFeature = guard.hasAnyFeatureForScreen('course_prep');
 
     // If main features are disabled, auto-switch based on what's available
     if (!hasMainFeature) {
@@ -74,6 +76,9 @@ const App: React.FC = () => {
       else if (hasGradingFeature) {
         console.log('📝 Only grading feature enabled - auto-switching to grading screen');
         setActiveScreen('grading');
+      }
+      else if (hasCoursePrepFeature) {
+        setActiveScreen('course-prep');
       }
     }
   }, [featuresLoaded, guard]);
@@ -304,9 +309,9 @@ const App: React.FC = () => {
           <span>{t('contentSearch.subtitle')}</span>
         </div>
       )}
-      <div style={{ display: activeScreen === 'grading' || isToolScreen ? 'none' : 'contents' }}>
+      <div style={{ display: activeScreen === 'grading' || activeScreen === 'course-prep' || isToolScreen ? 'none' : 'contents' }}>
         <div className="main-content">
-          <Body activeScreen={isToolScreen ? 'main' : activeScreen} featureGuard={guard} hasMainFeatures={hasMainFeatures}
+          <Body activeScreen={isToolScreen || activeScreen === 'course-prep' ? 'main' : activeScreen} featureGuard={guard} hasMainFeatures={hasMainFeatures}
             onOpenConfig={(path) => openScreen('config', path)} />
         </div>
       </div>
@@ -316,6 +321,11 @@ const App: React.FC = () => {
             <GradingScreen />
           </div>
         </>
+      )}
+      {activeScreen === 'course-prep' && (
+        <div className="main-content">
+          <CoursePrepScreen />
+        </div>
       )}
       {isToolScreen && <div className="main-content">{renderToolScreen(activeScreen)}</div>}
       <Footer />
