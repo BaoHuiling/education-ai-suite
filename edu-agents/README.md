@@ -2,164 +2,131 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # edu-agents
 
-edu-agents runs teaching agents on top of Smart Classroom (SC). An agent takes SC class sessions and other materials, plans with an LLM, writes a draft, checks it, and hands it to the teacher for review. The first agent is **#106 homework / quiz**.
+edu-agents adds teaching agents to Smart Classroom (SC). An agent reads a recorded class from SC, plans the work, writes a draft, checks it, and gives it to the teacher to review. Nothing is final until the teacher approves it.
 
-This directory holds the **M1 backend core**:
+The first agent writes **homework and quizzes** from a class: it picks what the class covered, writes the questions with answers and explanations, notes the class time each question comes from, and checks that a model can solve them without the answer key.
 
-- the LangGraph mission runtime;
-- the Mission API and Material API;
-- the material store;
-- the tool executor;
-- the pack loader;
-- the homework pack.
+Everything runs on the same PC as Smart Classroom and uses SC's own language model. Class recordings and transcripts do not leave the machine.
 
-It runs end to end with a mock LLM. The SC LLM provider, `sc_http` and the reference UI come next (see [Status](#status)).
+## What you need
 
-## Layout
+- Windows 11 with Smart Classroom installed and set up (its text model must be downloaded). edu-agents uses SC's class sessions and SC's model.
+- Python 3.11 or later.
+- Node.js 20.19 or later, to build the app's pages.
 
-```text
-edu-agents/
-  edu_agents/            core: runtime, API, store, tools, providers; pack_api.py is the only module packs may import
-    runtime/             graph template + builder, node wrapper, runner, hooks interface
-    tools/               ToolSpec, executor, built-in tools
-    llm/                 provider interface, mock provider
-    prompts/             core default prompts, e.g. item_writer for the shared content engine
-  packs/homework/        #106 agent pack: manifest, schemas, prompts (zh-CN, en-US), hooks, exporters, tests
-  types/core, types/sc   type packs: core.item, core.assessment, sc.session (+ transcript extractor)
-  profiles/              example geo profiles; the live one is <data_root>/profile.yaml
-  config/dev-mock.yaml   development settings: mock LLM + fixture sessions
-  docs/pack-guide.md     how to write an agent pack, including custom checks
-  docs/adding-a-tool.md  how to add a tool to a pack (or, rarely, to the core)
-  docs/schemas/          JSON Schemas of pack and type manifests, for editor completion (checked by a test)
-  docs/openapi.json      generated OpenAPI document (checked by a test)
-  requirements.txt       pinned runtime dependencies (pyproject.toml keeps the ranges)
-  tests/                 unit and contract tests; fixtures/sc_sessions holds synthetic SC session directories
-```
+## Install
 
-## Run it locally
-
-Python 3.11 or later. edu-agents has its own venv; it does not share Smart Classroom's.
+In a terminal, from the `edu-agents` folder:
 
 ```bash
-cd edu-agents
 python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt      # Linux: .venv/bin/pip
+.venv/Scripts/pip install -r requirements.txt
 .venv/Scripts/pip install --no-deps -e .
-.venv/Scripts/pip install pytest ruff              # for development
-.venv/Scripts/python -m edu_agents --config config/dev-mock.yaml --data-root .dev-data
+cd ui
+npm install
+npm run build
 ```
 
-`config/dev-mock.yaml` uses the synthetic sample sessions in `tests/fixtures/sc_sessions`. Without `session_sources` in the config, the backend reads the sessions of the Smart Classroom on this machine. It finds SC's session directory the way SC does, so no path is configured. It looks in this order:
+Behind a proxy, run `npm install` with `NODE_USE_ENV_PROXY=1` set, so the download of the desktop shell uses the proxy.
 
-1. `SMART_CLASSROOM_USERDATA`;
-2. the installed desktop app (`%LOCALAPPDATA%\SmartClassroom`);
-3. the SC source checkout in this suite.
+## Start
 
-`GET /api/v1/health` shows which directory was found.
-
-To pick a different SC, for example your SC source checkout while the desktop app is also installed:
-
-1. copy `.env.example` to `.env`;
-2. set `EDU_AGENTS_SC_HOME` to the folder that holds SC's `runtime_config.yaml`.
-
-`.env` is not committed, and a variable set in the environment wins over it. The other `EDU_AGENTS_*` settings can go there too.
-
-**With Smart Classroom's model.** Start SC first. Without `--config`, the backend calls SC's text model at `http://127.0.0.1:8000/v1` and reads SC's sessions:
+Start Smart Classroom first, the app or from its source folder; edu-agents does not start it. Then:
 
 ```bash
-.venv/Scripts/python -m edu_agents --data-root .dev-data
+cd ui
+npm run electron
 ```
 
-At startup the provider sends SC one short tool call to learn whether its model does native tool calling. `GET /api/v1/health` shows the answer and the model name. The provider's notes on SC's endpoint are in `edu_agents/llm/sc_openai.py`.
+This opens the edu-agents window and starts the edu-agents service; closing the window stops the service. If SC is not running yet, the agents are marked unavailable until SC answers.
 
-The API is at `http://127.0.0.1:8100/api/v1`. Start a homework mission from a fixture session, then follow it:
+**In a browser instead.** Start the service and open `http://127.0.0.1:8100/`:
+
+```bash
+.venv/Scripts/python -m edu_agents
+```
+
+**Try it without Smart Classroom.** This uses a sample math class and a stand-in model that gives fixed answers, so you can click through the whole flow:
+
+```bash
+.venv/Scripts/python -m edu_agents --config config/dev-mock.yaml
+```
+
+## Make homework from a class
+
+1. On the home page, choose **New mission** on the homework agent.
+2. Pick the class. Only classes whose transcription has finished in SC can be used; the others are marked "No timestamped transcript".
+3. Set the number of questions (1 to 10), the question types, the difficulty, and optionally the subject and grade. Under **Your request** you can add what you want in your own words, such as "focus on the second half". Choose the language of the questions.
+4. Optionally tick **Let me review the plan before questions are written**: the agent then shows you which questions it plans, from which part of the class, before it writes them.
+5. Start. The mission page shows each step as it happens: what the agent read, the plan it made, the problems its checks found and what it rewrote, and how much of its time and model budget it used. If it needs something, such as the grade, it asks you on this page.
+6. Review the draft. You can:
+   - approve it;
+   - edit it yourself;
+   - ask for changes to some questions, with your comments;
+   - have it write everything again, or change direction with a comment;
+   - reject it.
+7. Export the approved homework as Markdown or JSON.
+
+The home page lists every mission waiting for your review. The window can switch between Chinese and English. The step descriptions on the mission page are in English in both.
+
+## Settings
+
+edu-agents uses the Smart Classroom on the same PC, at `http://127.0.0.1:8000`: SC's model writes the drafts and SC's classes are the material. Settings come from one file, given with `--config`; without it, `config/dev.yaml`. The common ones are in `config/`:
+
+| File | For |
+|---|---|
+| `config/sc-app.yaml` | The installed Smart Classroom app starting edu-agents. Data in `%LOCALAPPDATA%\SmartClassroom\edu-agents`, removed when SC is uninstalled with its data. |
+| `config/dev.yaml` (default) | Development: SC run from its source folder in this suite (`smart-classroom\Windows`), classes read straight from that folder's `storage`. Data in `edu-agents\.dev-data\data`. |
+| `config/dev-mock.yaml` | Trying it without Smart Classroom. Data in `edu-agents\.dev-data\mock`. |
+
+To change something, copy one of them and start with `--config` pointing at your copy. Relative paths in a file start at the `edu-agents` folder.
+
+The window starts the service with the default settings. To use other settings in the window, start the service yourself first (`.venv/Scripts/python -m edu_agents --config ...`); the window then uses it. `EDU_AGENTS_URL` in the environment of `npm run electron` points the window at a service at another address.
+
+**Smart Classroom on another machine.** Put its address in your settings file:
+
+```yaml
+sc_url: http://10.0.0.5:8000
+```
+
+Reading classes needs a Smart Classroom newer than 2026.3.0, which serves timestamped transcripts; with 2026.3.0 every class is marked "No timestamped transcript".
+
+## Your data
+
+edu-agents copies each class it uses from Smart Classroom into its data folder, together with the drafts, every version the teacher saw or edited, and the exports. The folder holds:
+
+- `db/`: the missions, drafts and their history;
+- `blobs/`: the copied class files;
+- `exports/`: exported files;
+- `profile.yaml`: regional settings, such as which agents are enabled.
+
+The step log on the mission page shows IDs, counts and reasons, never words from the class or text the model wrote.
+
+## When something goes wrong
+
+| What you see | What to do |
+|---|---|
+| The agent is unavailable: "Smart Classroom is not reachable" | SC is not running or still loading. Start the Smart Classroom app and wait a minute or two; the agent becomes available by itself. If it stays unavailable, check in the SC app that its service runs. |
+| A class is marked "No timestamped transcript" | Its transcription has not finished in SC, or SC did not save timestamps for it: process the class in SC first. Smart Classroom 2026.3.0 does not serve timestamped transcripts at all; update SC. |
+| The window says Python was not found | Run the install steps. |
+| `npm install` fails to download Electron | Set `NODE_USE_ENV_PROXY=1` when you are behind a proxy. |
+
+Log: `%APPDATA%\edu-agents\backend.log` for the service started by the window.
+
+## API
+
+The service's API is at `http://127.0.0.1:8100/api/v1`; it is described in [docs/openapi.json](docs/openapi.json). To start a homework mission and follow its events:
 
 ```bash
 curl -X POST http://127.0.0.1:8100/api/v1/missions -H "Content-Type: application/json" \
-  -d '{"agent": "homework", "inputs": {"session": {"sc_session_id": "demo-math-7"}}, "params": {"question_count": 4, "grade": 7}}'
-curl -N http://127.0.0.1:8100/api/v1/missions/<id>/events      # SSE; or GET /missions/<id>
+  -d '{"agent": "homework", "inputs": {"session": {"sc_session_id": "<SC session id>"}}, "params": {"question_count": 4, "grade": 7}}'
+curl -N http://127.0.0.1:8100/api/v1/missions/<mission id>/events
 ```
 
-The mission stops at `output_review`. Answer it with `POST /missions/<id>/resume` and one of these actions:
+When the draft is ready, the mission waits for review. Answer with `POST /api/v1/missions/<mission id>/resume` and one of the actions `approve` (with `artifact_version`), `edit`, `revise`, `regenerate`, `redirect` or `reject`.
 
-- `approve` with `artifact_version`;
-- `edit` with `{"content": {...}}`: the teacher's own text becomes the next version, with no model call;
-- `revise` with `{"targets": ["q2"], "feedback": {...}}`;
-- `regenerate`;
-- `redirect` with `{"comment": ...}`;
-- `reject`.
+## More
 
-`data_root` defaults to `%ProgramData%\edu-agents\data` on Windows and `/var/lib/edu-agents` on Linux. It holds:
-
-- `db/edu-agents.sqlite`;
-- `db/checkpoints.sqlite`;
-- `blobs/`;
-- `exports/`;
-- `profile.yaml`.
-
-## Tests
-
-```bash
-.venv/Scripts/python -m pytest          # unit, contract and pack tests
-.venv/Scripts/ruff check .
-```
-
-`tests/contract` turns the M0 contracts into checks:
-
-- Mission API flows for every resume action, including the stale-version 409 and the closed-interrupt 409;
-- cancel and retry;
-- event replay from `Last-Event-ID`;
-- the stored OpenAPI document;
-- store versioning, dedup, soft delete and access checks;
-- the pack test kit;
-- the isolation rules: packs import only `edu_agents.pack_api`, and the core never imports a pack by name;
-- restart recovery.
-
-After an intended API change, regenerate the OpenAPI document with `UPDATE_GOLDEN=1 pytest tests/contract/test_events_and_api.py`.
-
-A pack checks itself with the same kit. See `edu_agents/testing.py`, which provides `validate_pack` and `DryRun`, and `packs/homework/tests/`.
-
-Two more generated files are checked by tests:
-
-- after changing a manifest model, regenerate the manifest schemas with `python -m edu_agents.schemas`;
-- after changing dependencies, regenerate `requirements.txt` as its header describes.
-
-## Adding an agent
-
-See [docs/pack-guide.md](docs/pack-guide.md). In short, copy the layout of `packs/homework`:
-
-1. `manifest.yaml` declares the inputs, the params schema, the tools, the planner kind, the review rules, the outputs and the locales. With the Red Hat YAML extension, VS Code completes it from `docs/schemas/`.
-2. `hooks.py` subclasses `DefaultHooks` and overrides only what the agent needs, including its checks.
-3. Add prompts for each locale, and optionally `tools.py` and `exporters.py`.
-
-The runtime builds the graph from the manifest switches (`planner.kind`, `planner.fallback`, `review.plan_review`, `writes`, `critic`). A pack does not add nodes or edges.
-
-## Status
-
-Built in this slice:
-
-| Area | State |
-|---|---|
-| Mission graph | All 19 template nodes, manifest switches, `Send` fan-out, the three interrupt kinds, teacher rounds and direct teacher edits, budget reservation, the degradation order (including a partial draft when time runs out during writing), planner fallback, the evidence-pool guard |
-| Runner | Queue with N slots, interrupts, resume, cancel, retry from a checkpoint, recovery at startup, expiry of waiting missions, call ledger |
-| Mission API | All endpoints in contracts §2.1; `/route` uses keyword matching |
-| Material API | SC session import (the local SC session directory is found automatically), query, read, blobs, soft delete, types |
-| Store | SQLite + content-addressed blobs, immutable versions, PII policy, scope checks |
-| Packs | Built-in `packs/`, `types/` and `locales/`, geo profile; a broken pack is listed as unavailable; a pack's own tools (`tools.py`); manifest schemas for editors; [pack guide](docs/pack-guide.md) |
-| Tools | Session read tools, `item_search`, `item_generate` / `item_revise` with a core prompt, `assessment_validate`; tools see a read-only store |
-| LLM | SC provider (`sc_openai`): startup capability probe, 503/429 retry within the mission's deadline, invalid tool calls counted as invalid outputs, history sent in a form both SC platforms keep. Native tool calls and the JSON protocol are tested with the mock provider and with a fake SC; not yet run against a live SC |
-
-Next:
-
-- a live run of #106 against SC's model on Windows, then on the PTL machine;
-- a way for packs to declare third-party dependencies, e.g. python-pptx for a PPTX exporter (to be decided at review);
-- the `sc_http` session source (SC's sessions API);
-- retrieval through content_search, then `material_search`;
-- `POST /materials` upload;
-- docx export;
-- the Electron reference UI;
-- a CI workflow and CODEOWNERS entries for `edu-agents/`.
-
-### Differences from the M0 documents
-
-None at the moment. The M0 documents (`M0-contracts.md`, `M0-runtime.md`) were aligned with this implementation on 2026-12-16. When the implementation departs from them again, list the difference here until the documents are updated.
+- [Writing an agent pack](docs/adding-a-agent-pack.md): add an agent of your own.
+- [Adding a tool](docs/adding-a-tool.md): give agents a new way to read materials.
+- [Developing edu-agents](docs/development.md): source layout, tests, the development server.

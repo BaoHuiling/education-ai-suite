@@ -35,7 +35,7 @@ class FileRole(BaseModel):
 
 
 class TypeManifest(BaseModel):
-    """<id>.yaml of a material type in a type pack (contracts §4.2). Guide: docs/pack-guide.md."""
+    """<id>.yaml of a material type in a type pack (contracts §4.2). Guide: docs/adding-a-agent-pack.md."""
 
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True, title="edu-agents material type")
     api_version: int
