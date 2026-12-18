@@ -71,6 +71,11 @@ LABELS: dict[str, dict[str, str]] = {
 KIND = {"planner": "llm", "write": "llm", "critic": "llm", "input_request": "interrupt", "ask_teacher": "interrupt",
         "plan_review": "interrupt", "output_review": "interrupt"}
 CONTROL_TOOLS = ("finish_plan", "ask_teacher", "abstain")
+MAX_DETAILS = 12                 # phase.finished details: lines for the step log (contracts §2.5)
+DETAIL_CHARS = 240
+FALLBACK_WHY = {"planner_exhausted": "the planner ran out of turns or budget",
+                "planner_invalid_output": "the planner's replies were not valid tool calls",
+                "planner_no_progress": "the planner kept reading nothing new"}
 K_FULL_TURNS = 4
 PROMPT_CHAR_CAP = 24000          # about 6,000 tokens (runtime §4.3)
 BRIEF_CHAR_CAP = 6000
@@ -107,8 +112,10 @@ def node(name: str, body: Body, *, guarded: bool = True) -> Callable[..., dict[s
                       "route": "stop"}
         if ctx.refs:
             update["evidence_pool"] = ctx.refs
+        details = [str(d)[:DETAIL_CHARS] for d in update.pop("_details", None) or []][:MAX_DETAILS]
         if not interruptible:
-            deps.emit("phase.finished", {"phase": name, "summary": update.get("_summary", "")})
+            deps.emit("phase.finished", {"phase": name, "summary": update.get("_summary", ""),
+                                         **({"details": details} if details else {})})
         update.pop("_summary", None)
         return update
 
@@ -399,7 +406,8 @@ def _parse_calls(res: Any, native: bool) -> list[dict[str, Any]] | None:
 def _fallback(state: dict[str, Any], ctx: Ctx, code: str) -> dict[str, Any]:
     ctx.log(f"planner fallback: {code}")
     if ctx.manifest.planner.fallback == "scripted":
-        return {"fallback": code, "route": "scripted_plan", "_summary": f"fallback ({code})"}
+        return {"fallback": code, "route": "scripted_plan", "_summary": f"fallback ({code})",
+                "_details": [FALLBACK_WHY.get(code, code) + "; the fixed-step plan takes over"]}
     return {"fallback": code, "outcome": outcome(code, "the planner could not produce a plan"), "route": "stop"}
 
 
@@ -416,6 +424,7 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             return _fallback(state, ctx, "planner_no_progress")
         c["forced_finish"] = 1
         notes.append("The last tool calls returned nothing new. Call finish_plan now.")
+    why = ["code ended the reading: the last calls returned nothing new"] if notes else []
     reserve = int(ctx.hook("estimate_write_calls", None, ctx)) + (1 if ctx.manifest.critic == "llm" else 0)
     used, limit = ctx.llm_used(), ctx.llm_limit()
     if used + 1 + reserve > limit:
@@ -423,6 +432,7 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     last = used + 2 + reserve > limit or lim["max_turns"] - c["planner_turns"] == 1
     if last:
         notes.append("Budget: this is your last turn. Call finish_plan now.")
+        why.append("last planner turn within the budget: only finish_plan or abstain offered")
 
     allow_question = c["questions"] < lim["max_questions"]
     if last or c["forced_finish"]:
@@ -443,7 +453,8 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     if calls is None:
         c["invalid_outputs"] += 1
         turns.append({"invalid": True, "raw": (res.content or "")[:500], "error": (res.error or "")[:300] or None})
-        return {"counters": c, "turns": turns, "route": "planner", "_summary": "invalid output"}
+        return {"counters": c, "turns": turns, "route": "planner", "_summary": "invalid output",
+                "_details": [*why, "the reply was not a valid tool call" + (f" ({res.error[:150]})" if res.error else "")]}
     c["invalid_outputs"] = 0
 
     control = next((x for x in calls if x["name"] in CONTROL_TOOLS), None)
@@ -455,7 +466,8 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         if name == "finish_plan" and isinstance(args.get("plan"), dict):
             return {"counters": c, "turns": turns, "decision": {"kind": "finish_plan"}, "plan": args["plan"],
                     "plan_source": "llm", "plan_version": int(state.get("plan_version") or 0) + 1,
-                    "plan_problems": [], "route": "check_plan", "_summary": "plan proposed"}
+                    "plan_problems": [], "route": "check_plan", "_summary": "plan proposed",
+                    "_details": [*why, *_plan_lines(args["plan"], ctx)]}
         if name == "ask_teacher" and allow_question and args.get("question"):
             return {"counters": c, "turns": turns, "decision": {"kind": "ask_teacher", **args},
                     "route": "ask_teacher", "_summary": "question for the teacher"}
@@ -468,7 +480,7 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         return {"counters": c, "turns": turns, "route": "planner", "_summary": "invalid control call"}
     turns.append({"calls": calls, "results": []})
     return {"counters": c, "turns": turns, "pending_calls": calls, "route": "tools",
-            "_summary": ", ".join(x["name"] for x in calls)}
+            "_summary": ", ".join(x["name"] for x in calls), "_details": why}
 
 
 def tools_node(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
@@ -527,7 +539,7 @@ def scripted_plan(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         raise HookError("hook scripted_plan must return a dict")
     source = "scripted_fallback" if state.get("fallback") else "scripted"
     return {"plan": plan, "plan_source": source, "plan_version": int(state.get("plan_version") or 0) + 1,
-            "plan_problems": [], "route": "check_plan", "_summary": source}
+            "plan_problems": [], "route": "check_plan", "_summary": source, "_details": _plan_lines(plan, ctx)}
 
 
 def check_plan(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
@@ -549,13 +561,15 @@ def check_plan(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         return {"plan_problems": [], "work_request": WorkRequest(reason="plan").model_dump(),
                 "review": None, "route": nxt, "_summary": "plan accepted"}
     if teacher_edit:
-        return {"plan_problems": problems, "route": "plan_review", "_summary": f"{len(problems)} problems"}
+        return {"plan_problems": problems, "route": "plan_review", "_summary": f"{len(problems)} problems",
+                "_details": problems}
     if state.get("plan_source") == "llm" and c["replans"] < state["limits"]["max_replans"]:
         c["replans"] += 1
-        return {"plan_problems": problems, "counters": c, "route": "planner", "_summary": f"{len(problems)} problems"}
+        return {"plan_problems": problems, "counters": c, "route": "planner", "_summary": f"{len(problems)} problems",
+                "_details": [*problems, "sent back to the planner to fix"]}
     ctx.log("plan invalid: " + "; ".join(problems)[:400], "warning")
     return {"plan_problems": problems, "outcome": outcome("plan_invalid", "no valid plan could be made"),
-            "route": "stop"}
+            "route": "stop", "_details": problems}
 
 
 def plan_review(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
@@ -593,8 +607,10 @@ def dispatch(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     items = [ctx.checked(i, WorkItem, "work_items") for i in ctx.hook("work_items", state.get("plan") or {}, req, ctx)]
     if ctx.llm_used() + len(items) > ctx.llm_limit():
         return _budget_exhausted(state)
+    details = [f"{i.id}: {', '.join(i.targets)}" for i in items]
+    details += [f"{t}: {fb}" for t, fb in req.feedback.items()]          # why these are written again
     update: dict[str, Any] = {"work_items": [i.model_dump() for i in items], "route": "write",
-                              "_summary": f"{len(items)} work items ({req.reason})"}
+                              "_summary": f"{len(items)} work items ({req.reason})", "_details": details}
     if req.reason in ("plan", "teacher_regenerate"):
         update["results"] = {RESET: True}
         update["write_problems"] = {RESET: True}
@@ -623,6 +639,20 @@ def collect(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     return update
 
 
+def _crit_lines(crit: Critique) -> list[str]:
+    return [f"{t}: {'; '.join(p)}" for t, p in crit.items.items()] + list(crit.general) + list(crit.warnings)
+
+
+def _plan_lines(plan: Any, ctx: Ctx) -> list[str]:
+    """The pack's description of a plan for the step log; a broken description never stops the mission."""
+    if not isinstance(plan, dict):
+        return []
+    try:
+        return [str(x) for x in ctx.hook("describe_plan", plan, ctx) or []]
+    except HookError:
+        return []
+
+
 def _afford_rewrite(ctx: Ctx, targets: list[str]) -> bool:
     """A rewrite costs about one write call per two targets (the #106 batch size)."""
     return ctx.llm_used() + max(1, math.ceil(len(targets) / 2)) <= ctx.llm_limit()
@@ -644,12 +674,16 @@ def validate(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     update: dict[str, Any] = {"critique": crit.model_dump(), "_summary": "clean" if crit.clean() else
                               f"{len(crit.items)} items with problems"}
     c, lim = state["counters"], state["limits"]
+    update["_details"] = _crit_lines(crit)
     if crit.items and c["rewrites"] < lim["max_rewrites"] and _afford_rewrite(ctx, list(crit.items)):
+        update["_details"].append(f"rewrite {', '.join(sorted(crit.items))}")
         return {**update, **_rewrite(state, crit)}
     if crit.clean() and ctx.manifest.critic == "llm":
         if ctx.llm_left() >= 1:
             return {**update, "route": "critic"}
         return {**update, "route": "save_draft", "warnings": _warn(state, "critic skipped: LLM call budget used up")}
+    if crit.items:
+        update["_details"].append("no rewrite left: kept as warnings for the teacher")
     warnings = list(state.get("warnings") or [])
     warnings += [f"{t}: {'; '.join(p)}" for t, p in crit.items.items()] + crit.general + crit.warnings
     return {**update, "warnings": warnings, "route": "save_draft"}
@@ -658,16 +692,20 @@ def validate(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
 def critic(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     cand = Candidate.model_validate(state["candidate"])
     crit = ctx.checked(ctx.hook("critique", cand, ctx), Critique, "critique")
-    update: dict[str, Any] = {"critique": crit.model_dump(), "_summary": "passed" if crit.clean() else "problems"}
+    update: dict[str, Any] = {"critique": crit.model_dump(), "_summary": "passed" if crit.clean() else "problems",
+                              "_details": _crit_lines(crit)}
     c, lim = state["counters"], state["limits"]
     if crit.clean():
         return {**update, "route": "save_draft", "warnings": list(state.get("warnings") or []) + crit.warnings}
     if crit.items and c["rewrites"] < lim["max_rewrites"] and _afford_rewrite(ctx, list(crit.items)):
+        update["_details"].append(f"rewrite {', '.join(sorted(crit.items))}")
         return {**update, **_rewrite(state, crit)}
     if crit.general and ctx.manifest.planner.kind == "llm" and c["replans"] < lim["max_replans"]:
         c2 = dict(c)
         c2["replans"] += 1
+        update["_details"].append("sent back to the planner")
         return {**update, "counters": c2, "plan_problems": crit.general, "route": "planner"}
+    update["_details"].append("no rewrite left: kept as warnings for the teacher")
     warnings = list(state.get("warnings") or [])
     warnings += [f"{t}: {'; '.join(p)}" for t, p in crit.items.items()] + crit.general + crit.warnings
     return {**update, "warnings": warnings, "route": "save_draft"}

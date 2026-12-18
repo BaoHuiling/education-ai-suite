@@ -209,6 +209,24 @@ class HomeworkHooks(DefaultHooks):
                                     "class, so they would get the same question. Pick different content for one.")
         return problems
 
+    def describe_plan(self, plan: dict[str, Any], ctx: Ctx) -> list[str]:
+        """``q1: single_choice, basic, t6 34:19`` per slot: where in the class each question comes from."""
+        m = self._session(ctx)
+        topics = ctx.read_derived(m.ref(), "topics") if m and "topics" in m.derived else []
+        of = {sid: t["topic_id"] for t in topics for sid in t.get("seg_ids", [])}
+        start = {s["seg_id"]: s["start_s"] for s in self._segments(ctx)}
+        lines = []
+        for s in plan.get("slots", []):
+            ev = [str(e) for e in s.get("evidence", [])]
+            if s.get("source") == "bank":
+                where = "from the item bank"
+            elif ev and ev[0] in start:
+                where = " ".join(x for x in (of.get(ev[0], ""), _fmt(start[ev[0]])) if x)
+            else:
+                where = f"{len(ev)} citations"
+            lines.append(f"{s.get('id')}: {s.get('type')}, {s.get('difficulty')}, {where}")
+        return lines
+
     def cited(self, plan: dict[str, Any]) -> list[str]:
         out = []
         for s in plan.get("slots", []):

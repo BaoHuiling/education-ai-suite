@@ -35,6 +35,7 @@ class AgentHooks(Protocol):
     def scripted_plan(self, ctx: Ctx) -> dict[str, Any]: ...
     def accept(self, plan: dict[str, Any], ctx: Ctx) -> list[str]: ...
     def cited(self, plan: dict[str, Any]) -> list[str]: ...
+    def describe_plan(self, plan: dict[str, Any], ctx: Ctx) -> list[str]: ...
     def estimate_write_calls(self, plan: dict[str, Any] | None, ctx: Ctx) -> int: ...
     def work_items(self, plan: dict[str, Any], req: WorkRequest, ctx: Ctx) -> list[WorkItem]: ...
     def write(self, item: WorkItem, ctx: Ctx) -> WorkResult: ...
@@ -84,6 +85,15 @@ class DefaultHooks:
 
         walk(plan)
         return out
+
+    def describe_plan(self, plan: dict[str, Any], ctx: Ctx) -> list[str]:
+        """One line per part of the plan for the step log. IDs, types and counts only: no class text and
+        no text the model wrote (it can echo a student's words)."""
+        slots = plan.get("slots")
+        if isinstance(slots, list):
+            return [f"{s.get('id')}: {s.get('type', '')} {s.get('difficulty', '')}, "
+                    f"{len(s.get('evidence') or [])} citations".replace("  ", " ") for s in slots if isinstance(s, dict)]
+        return [f"plan with {len(plan)} parts"]
 
     def estimate_write_calls(self, plan: dict[str, Any] | None, ctx: Ctx) -> int:
         return 1

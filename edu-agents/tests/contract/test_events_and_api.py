@@ -69,8 +69,22 @@ def test_events_carry_no_tool_arguments(dry: DryRun) -> None:
     page = dry.api("GET", f"/missions/{m['id']}/events", headers={"Accept": "application/json"}).json()["events"]
     for e in page:
         if e["type"] == "tool.called":
-            assert set(e["data"]) == {"tool", "call_id", "args_digest"}
+            assert set(e["data"]) == {"tool", "call_id", "args_digest", "display"}
         assert "鸡兔" not in json.dumps(e["data"], ensure_ascii=False)   # no transcript text in the log
+
+
+def test_the_step_log_shows_what_the_agent_decided(dry: DryRun) -> None:
+    """The reference UI shows the agent's steps from the events alone: what was read, the plan, the checks."""
+    m = draft(dry)
+    page = dry.api("GET", f"/missions/{m['id']}/events", headers={"Accept": "application/json"}).json()["events"]
+    shown = {e["data"]["tool"]: e["data"]["display"] for e in page if e["type"] == "tool.called"}
+    assert shown["session_get_topics"] == "all topics"
+    assert shown["session_get_segments"].startswith("segments s0001")
+    writes = sorted(e["data"]["display"] for e in page if e["type"] == "tool.called" and e["data"]["tool"] == "item_generate")
+    assert [w.split(" from ")[0] for w in writes] == ["write q1, q2", "write q3, q4"]     # written in parallel
+    details = {e["data"]["phase"]: e["data"].get("details", []) for e in page if e["type"] == "phase.finished"}
+    assert details["planner"][0].startswith("q1: single_choice, basic, t1 00:")      # where each question comes from
+    assert any(d.startswith("w1-q1-q2: q1, q2") for d in details["dispatch"])
 
 
 # --- OpenAPI document ---------------------------------------------------------------------------
