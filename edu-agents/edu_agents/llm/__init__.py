@@ -64,11 +64,26 @@ class ChatDelta:
     content: str
 
 
+class Unavailable(str):
+    """A ``health()`` reason with a stable code, so a UI can say what to do without parsing the text.
+
+    Codes: ``sc_unreachable`` (nothing answers at SC's address: SC is not running), ``sc_unhealthy``
+    (SC answers but is not ready). It is a ``str``, so callers that only show the reason are unchanged.
+    """
+
+    code: str
+
+    def __new__(cls, code: str, reason: str) -> Unavailable:
+        obj = super().__new__(cls, reason)
+        obj.code = code
+        return obj
+
+
 class LLMProvider(Protocol):
     def capabilities(self) -> LLMCapabilities: ...
     def chat(self, req: ChatRequest) -> ChatResult: ...
     def stream(self, req: ChatRequest) -> Iterator[ChatDelta]: ...
-    def health(self) -> str | None: ...  # None = ok, else the reason it is unavailable
+    def health(self) -> str | None: ...  # None = ok, else the reason it is unavailable (maybe an Unavailable)
 
 
 class SerializedProvider:

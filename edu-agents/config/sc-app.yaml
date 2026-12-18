@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# Installer mode: the installed Smart Classroom app starts edu-agents (docs/development.md,
+# "Started by Smart Classroom"):
+#   <edu-agents venv>\Scripts\python.exe -m edu_agents --config config/sc-app.yaml
+# The data folder is inside SC's user data folder, so SC's uninstaller removes it with SC's own data.
+# If SC keeps its user data elsewhere, it adds --data-root <its user data>\edu-agents.
+data_root: '%LOCALAPPDATA%\SmartClassroom\edu-agents'
+
+# The other settings keep their defaults, shown here for reference; uncomment a line to change it.
+
+# Smart Classroom's address: its model (/v1) writes the drafts, its sessions API gives the classes.
+# sc_url: http://127.0.0.1:8000
+
+# Where the classes come from: SC's sessions API at sc_url (needs SC newer than 2026.3.0).
+# session_sources:
+#   - {kind: sc_http, timeout_s: 30}        # timeout_s: per request
+
+# The model. base_url empty = <sc_url>/v1.
+# llm:
+#   profiles:
+#     default:
+#       provider: sc_openai
+#       timeout_s: 300                       # one model call, including SC's queue wait
+#       native_tools: null                   # null = ask SC at startup whether the model calls tools
+#       max_context_tokens: 32768
+#       max_concurrency: 1
+
+# Missions that run at the same time.
+# runner_slots: 1
+
+# The edu-agents service: its pages and API at http://<host>:<port>/.
+# host: 127.0.0.1
+# port: 8100

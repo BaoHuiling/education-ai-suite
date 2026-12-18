@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
-"""Run the backend: ``python -m edu_agents [--config edu-agents.yaml]``."""
+"""Run the backend: ``python -m edu_agents [--config config/sc-app.yaml]`` (default ``config/dev.yaml``).
+
+Smart Classroom's desktop app starts it this way too (docs/development.md, "Started by Smart Classroom").
+"""
 
 from __future__ import annotations
 
@@ -16,9 +19,10 @@ from .services import Services
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(prog="edu_agents", description="edu-agents backend")
-    ap.add_argument("--config", help="settings YAML (default: $EDU_AGENTS_CONFIG)")
-    ap.add_argument("--data-root", help="override data_root")
+    ap.add_argument("--config", help="settings YAML (default: config/dev.yaml)")
+    ap.add_argument("--data-root", help="override data_root (Smart Classroom passes one when it starts edu-agents)")
     ap.add_argument("--host")
     ap.add_argument("--port", type=int)
     args = ap.parse_args(argv)
