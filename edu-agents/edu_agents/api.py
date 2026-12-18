@@ -28,6 +28,7 @@ from .services import Services
 from .util import loads, new_id, now_iso
 
 API = "/api/v1"
+SC_DONE = ("completed", "failed", "cancelled")   # SC session states after which nothing more is written
 
 
 # --- request bodies ---------------------------------------------------------------------------
@@ -99,13 +100,15 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
     def agent_view(pack: Any) -> dict[str, Any]:
         m = pack.manifest
         why = services.availability(pack)
+        code = getattr(why, "code", None)        # e.g. sc_unreachable, see edu_agents.llm.Unavailable
         if m is None:
-            return {"id": pack.id, "available": False, "unavailable_reason": why}
+            return {"id": pack.id, "available": False, "unavailable_reason": why, "unavailable_code": None}
         return {
             "id": m.id, "version": m.version, "title": m.title, "description": m.description, "mode": m.mode,
             "inputs": [i.model_dump() for i in m.inputs], "params_schema": pack.params_schema,
             "plan_schema": pack.plan_schema, "locales": m.locales, "review": m.review.model_dump(),
             "outputs": [o.model_dump() for o in m.outputs], "available": why is None, "unavailable_reason": why,
+            "unavailable_code": code,
         }
 
     @r.get("/agents")
@@ -369,6 +372,28 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
             raise ApiError(502 if exc.retryable else 400, "import_failed", str(exc), {"import_id": iid}) from exc
         iid = services.importer.last_import_id()
         return {"import_id": iid, "status": "done", "material": mat.model_dump(mode="json")}
+
+    @r.get("/sc-sessions")
+    def sc_sessions(source: str | None = None, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+        """The SC sessions a source offers, newest first, for the session picker. ``importable`` is a
+        hint from the list alone; the import itself checks for the timestamped transcript."""
+        try:
+            src = services.importer.source(source)
+        except ImportFailed as exc:
+            raise ApiError(400, "unknown_source", str(exc), {"sources": list(services.importer.sources)}) from exc
+        if (why := src.health()) is not None:
+            raise ApiError(503, "source_unavailable", why, {"source": src.name})
+        try:
+            refs = src.list_sessions()
+        except ImportFailed as exc:
+            raise ApiError(502, "source_unavailable", str(exc), {"source": src.name}) from exc
+        refs.sort(key=lambda x: x.started_at or "", reverse=True)
+        imported = {m.fields.get("sc_session_id") for m in services.store.query(type="sc.session", limit=500).items}
+        return {"source": src.name, "sources": list(services.importer.sources), "items": [{
+            "session_id": x.session_id, "started_at": x.started_at, "state": x.state, "stages": x.stages,
+            "label": x.label, "imported": x.session_id in imported,
+            "importable": x.state == "finalized" or ("transcribe" in x.stages and x.state in SC_DONE),
+        } for x in refs[:limit]]}
 
     @r.get("/imports/{import_id}")
     def get_import(import_id: str) -> dict[str, Any]:

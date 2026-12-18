@@ -41,14 +41,17 @@ from typing import Any
 
 import httpx
 
-from ..config import LLMProfile
+from ..config import SC_LOCAL_URL, LLMProfile
 from ..errors import InfrastructureError, TimeLimitReached
-from . import ChatDelta, ChatRequest, ChatResult, LLMCapabilities
+from . import ChatDelta, ChatRequest, ChatResult, LLMCapabilities, Unavailable
 
 log = logging.getLogger(__name__)
 
 STAGE_HEADER = {"x-sc-stage": "edu_agents"}
 HEALTH_TTL_S = 5.0
+# Windows takes about 2 s to refuse a connection to a closed local port; SC that is down must not
+# make every /health and /agents request that slow.
+HEALTH_CONNECT_S = 0.5
 CONNECT_RETRIES = 2            # a refused connection is retried this often before the call fails
 MAX_RETRY_AFTER_S = 30.0       # cap on one Retry-After wait
 PROBE_TIMEOUT_S = 20.0         # the probe runs at startup and must not hold /health for long
@@ -157,11 +160,12 @@ class SCOpenAIProvider:
     def __init__(self, profile: LLMProfile, transport: httpx.BaseTransport | None = None,
                  probe_at_start: bool = True):
         self.profile = profile
+        self.base_url = profile.base_url or f"{SC_LOCAL_URL}/v1"   # Settings fills it from `sc`; tests may not
         self._client = httpx.Client(
-            base_url=profile.base_url.rstrip("/"), transport=transport, trust_env=False,
+            base_url=self.base_url.rstrip("/"), transport=transport, trust_env=False,
             timeout=httpx.Timeout(profile.timeout_s, connect=5.0), headers=STAGE_HEADER)
-        self._health_client = httpx.Client(base_url=_root(profile.base_url), transport=transport,
-                                           trust_env=False, timeout=httpx.Timeout(2.0))
+        self._health_client = httpx.Client(base_url=_root(self.base_url), transport=transport,
+                                           trust_env=False, timeout=httpx.Timeout(2.0, connect=HEALTH_CONNECT_S))
         self._lock = threading.Lock()
         self._native: bool | None = profile.native_tools
         self._model = profile.model
@@ -172,7 +176,8 @@ class SCOpenAIProvider:
 
     # --- protocol ------------------------------------------------------------------------------
     def capabilities(self) -> LLMCapabilities:
-        native = self._native if self._native is not None else self._probe()
+        # No probe while SC is down: each try waits for the refused connection, and /health asks here.
+        native = self._native if self._native is not None else (self._probe() if self.health() is None else True)
         p = self.profile
         return LLMCapabilities(bool(native), p.structured_output, False, p.max_context_tokens,
                                p.max_concurrency, self._model or "sc-text-gen")
@@ -183,9 +188,10 @@ class SCOpenAIProvider:
             return self._health[1]
         try:
             resp = self._health_client.get("/health")
-            reason = None if resp.status_code == 200 else f"Smart Classroom health check returned {resp.status_code}"
+            reason = None if resp.status_code == 200 else Unavailable(
+                "sc_unhealthy", f"Smart Classroom health check returned {resp.status_code}")
         except httpx.HTTPError:
-            reason = f"Smart Classroom is not reachable at {_root(self.profile.base_url)}"
+            reason = Unavailable("sc_unreachable", f"Smart Classroom is not reachable at {_root(self.base_url)}")
         self._health = (now, reason)
         return reason
 
@@ -258,7 +264,7 @@ class SCOpenAIProvider:
                 refused += 1
                 if refused > CONNECT_RETRIES:
                     raise InfrastructureError(
-                        f"Smart Classroom is not reachable at {_root(self.profile.base_url)}") from exc
+                        f"Smart Classroom is not reachable at {_root(self.base_url)}") from exc
                 self._wait(float(refused), deadline)
                 continue
             except httpx.TimeoutException as exc:

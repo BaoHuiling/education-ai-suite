@@ -47,7 +47,7 @@ class DryRun:
         self.settings = Settings(
             data_root=self.data_root,
             llm_profiles={"default": {"provider": "mock", "native_tools": native_tools, "behaviour": behaviour or {}}},
-            session_sources=[{"root": str(sessions_dir)}], **settings)
+            session_sources=[{"kind": "sc_local_dir", "root": str(sessions_dir)}], **settings)
         self.profile = profile or GeoProfile(api_version=1, id="test")
 
     def __enter__(self) -> DryRun:

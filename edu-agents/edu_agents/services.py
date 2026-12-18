@@ -18,7 +18,7 @@ from .llm import LLMProvider, make_provider
 from .missions import EventLog, MissionRepo
 from .packs import Pack, PackRegistry
 from .runtime.graph import build_graph
-from .sources import ScLocalDir, SessionImporter
+from .sources import ScHttp, ScLocalDir, SessionImporter, SessionSource
 from .store import SqliteMaterialStore
 from .tools.builtin import builtin_tools
 from .types_registry import TypeRegistry
@@ -58,8 +58,11 @@ class Services:
         self.providers: dict[str, LLMProvider] = {n: make_provider(p) for n, p in settings.llm_profiles.items()}
         self.events = EventLog(self.db)
         self.missions = MissionRepo(self.db, self.events)
-        sources = [ScLocalDir(s.name, Path(s.root) if s.root else None, s.sc_url,
-                              sc_home=Path(s.sc_home) if s.sc_home else None) for s in settings.session_sources]
+        sources: list[SessionSource] = []
+        for s in settings.session_sources or []:
+            url = s.sc_url or settings.sc_url
+            sources.append(ScHttp(s.name, url, timeout_s=s.timeout_s) if s.kind == "sc_http"
+                           else ScLocalDir(s.name, Path(s.root or ""), url))
         self.importer = SessionImporter(sources, self.store, self.types, self.db)
         self._ckpt_conn = sqlite3.connect(str(root / "db" / "checkpoints.sqlite"), check_same_thread=False)
         self.saver = SqliteSaver(self._ckpt_conn)
@@ -106,9 +109,7 @@ class Services:
             "notices": self.notices,
             "providers": {n: {"status": "ok" if p.health() is None else "unavailable", "reason": p.health(),
                               "capabilities": p.capabilities().public()} for n, p in self.providers.items()},
-            "session_sources": {n: {"status": "ok" if s.health() is None else "unavailable", "reason": s.health(),
-                                    "root": str(s.root), "found_by": getattr(s, "found_by", None)}
-                                for n, s in self.importer.sources.items()},
+            "session_sources": {n: _source_health(s) for n, s in self.importer.sources.items()},
             "retrieval": {"semantic": "not_configured", "keyword": "session_search_only"},
             "agents": {pid: ("ok" if self.availability(p) is None else "unavailable")
                        for pid, p in self.packs.packs.items()},
@@ -122,3 +123,13 @@ class Services:
         self.runner.stop()
         self._ckpt_conn.close()
         self.db.close()
+
+
+def _source_health(s: SessionSource) -> dict[str, Any]:
+    why = s.health()
+    out: dict[str, Any] = {"status": "ok" if why is None else "unavailable", "reason": why}
+    if isinstance(s, ScHttp):
+        out.update(kind="sc_http", url=s.sc_url)
+    elif isinstance(s, ScLocalDir):
+        out.update(kind="sc_local_dir", root=str(s.root))
+    return out

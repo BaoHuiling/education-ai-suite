@@ -164,6 +164,8 @@ def test_probe_detects_native_tool_calling() -> None:
     probes = []
 
     def handler(r: httpx.Request) -> httpx.Response:
+        if r.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
         probes.append(json.loads(r.content))
         return ok(tool_calls=[call])
 
@@ -173,8 +175,9 @@ def test_probe_detects_native_tool_calling() -> None:
 
 
 def test_probe_detects_a_model_without_tool_calling() -> None:
-    p = provider(lambda r: httpx.Response(400, json={"error": {
-        "message": "Phi-4 does not support tool calling", "type": "invalid_request_error", "code": None}}))
+    p = provider(lambda r: httpx.Response(200, json={"status": "ok"}) if r.url.path == "/health" else
+                 httpx.Response(400, json={"error": {"message": "Phi-4 does not support tool calling",
+                                                     "type": "invalid_request_error", "code": None}}))
     assert p.capabilities().native_tools is False
 
 
@@ -191,7 +194,21 @@ def test_probe_asks_again_when_sc_was_down() -> None:
     p.capabilities()
     assert p._native is None                    # not cached while SC is down
     state["up"] = True
+    p._health = None                            # the cached "down" has expired
     assert p.capabilities().native_tools is True and p._native is True
+
+
+def test_no_probe_while_sc_is_down() -> None:
+    paths = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        paths.append(r.url.path)
+        raise httpx.ConnectError("refused", request=r)
+
+    p = provider(handler)
+    for _ in range(3):
+        p.capabilities()
+    assert paths == ["/health"]                 # one health check, cached; no chat request
 
 
 def test_health_uses_scs_health_endpoint() -> None:
@@ -206,7 +223,10 @@ def test_health_uses_scs_health_endpoint() -> None:
     assert paths == ["/health"]                 # cached for a few seconds
 
     down = provider(lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused", request=r)), native_tools=True)
-    assert "not reachable" in (down.health() or "")
+    why = down.health()
+    assert "not reachable" in (why or "") and why.code == "sc_unreachable"
+    starting = provider(lambda r: httpx.Response(503), native_tools=True)
+    assert starting.health().code == "sc_unhealthy"
 
 
 # --- a whole #106 mission over HTTP ----------------------------------------------------------------

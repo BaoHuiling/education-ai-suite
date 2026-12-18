@@ -27,7 +27,7 @@ from typing import Any
 
 from ..config import LLMProfile
 from ..errors import InfrastructureError
-from . import ChatDelta, ChatRequest, ChatResult, LLMCapabilities
+from . import ChatDelta, ChatRequest, ChatResult, LLMCapabilities, Unavailable
 
 SEG = re.compile(r"\bs\d{4}\b")
 
@@ -49,7 +49,9 @@ class MockLLM:
                                self.profile.max_concurrency, self.profile.model or "mock-llm")
 
     def health(self) -> str | None:
-        return self.behaviour.get("offline")
+        why = self.behaviour.get("offline")       # a reason; with "offline_code", as SC's provider reports it
+        code = self.behaviour.get("offline_code")
+        return Unavailable(code, why) if why and code else why
 
     def stream(self, req: ChatRequest) -> Iterator[ChatDelta]:
         yield ChatDelta(self.chat(req).content)

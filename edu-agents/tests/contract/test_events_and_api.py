@@ -185,8 +185,16 @@ def test_offline_provider_makes_agents_unavailable(backend: Callable[..., DryRun
     dry = backend(behaviour={"offline": "LLM provider offline"})
     hw = dry.api("GET", "/agents").json()[0]
     assert hw["available"] is False and hw["unavailable_reason"] == "LLM provider offline"
+    assert hw["unavailable_code"] is None
     r = dry.api("POST", "/missions", json={"agent": "homework", "inputs": SESSION, "params": PARAMS})
     assert r.status_code == 409 and r.json()["error"]["code"] == "agent_unavailable"
+
+
+def test_sc_down_has_a_code_for_the_ui(backend: Callable[..., DryRun]) -> None:
+    dry = backend(behaviour={"offline": "Smart Classroom is not reachable at http://127.0.0.1:8000",
+                             "offline_code": "sc_unreachable"})
+    hw = dry.api("GET", "/agents").json()[0]
+    assert (hw["available"], hw["unavailable_code"]) == (False, "sc_unreachable")
 
 
 def test_bearer_token(backend: Callable[..., DryRun]) -> None:
@@ -258,3 +266,15 @@ def test_waiting_missions_expire(backend: Callable[..., DryRun]) -> None:
     dry.services.runner.expire_waiting()
     m = dry.api("GET", f"/missions/{m['id']}").json()
     assert m["status"] == "cancelled" and m["outcome"]["code"] == "expired"
+
+
+def test_sc_sessions_lists_what_a_source_offers(dry: DryRun) -> None:
+    body = dry.api("GET", "/sc-sessions").json()
+    assert body["source"] == "sc_local_dir" and body["sources"] == ["sc_local_dir"]
+    by_id = {x["session_id"]: x for x in body["items"]}
+    assert by_id["demo-math-7"]["importable"] and not by_id["demo-math-7"]["imported"]
+    dry.api("POST", "/materials/import/sc-session", json={"sc_session_id": "demo-math-7"})
+    by_id = {x["session_id"]: x for x in dry.api("GET", "/sc-sessions").json()["items"]}
+    assert by_id["demo-math-7"]["imported"]
+    bad = dry.api("GET", "/sc-sessions", params={"source": "nope"})
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "unknown_source"
