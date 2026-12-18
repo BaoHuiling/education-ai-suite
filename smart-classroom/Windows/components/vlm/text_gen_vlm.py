@@ -8,6 +8,7 @@ import gc
 import json
 import logging
 import math
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -32,9 +33,10 @@ logger = logging.getLogger(__name__)
 _DEFAULT_MAX_NEW_TOKENS = 5120
 
 # Per-request decoding parameters accepted through ``generate(sampling=...)``,
-# named as in GenerationConfig and the OpenAI request.
+# named as in GenerationConfig and the OpenAI request. ``seed`` only matters
+# when sampling.
 SAMPLING_KEYS = ("top_p", "top_k", "repetition_penalty", "presence_penalty",
-                 "frequency_penalty")
+                 "frequency_penalty", "seed")
 
 # Plain-mode decision retained for the process lifetime: once speculative
 # activation failed under ``mode: auto``, a reload (after shutdown/eviction)
@@ -43,6 +45,27 @@ _PLAIN_DECISION: Optional[str] = None
 
 # Reasons surfaced through /health drop absolute local paths, as stage records do.
 _sanitize = sanitize_detail
+
+
+def _stop_token_ids(pipe) -> set:
+    """Token ids that end a reply: the model's EOS ids and the tokenizer's EOS.
+
+    They can differ: Qwen3.5's ``generation_config.json`` lists only
+    ``<|endoftext|>``, while its tokenizer's EOS is ``<|im_end|>``, the token
+    that closes a chat turn.
+    """
+    ids = set()
+    try:
+        config = pipe.get_generation_config()
+        ids |= set(config.stop_token_ids)
+        ids.add(config.eos_token_id)
+    except Exception as exc:  # noqa: BLE001 - keep the pipeline's own default
+        logger.warning("Could not read the model's stop tokens: %s", exc)
+    try:
+        ids.add(pipe.get_tokenizer().get_eos_token_id())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not read the tokenizer's EOS token: %s", exc)
+    return {i for i in ids if isinstance(i, int) and i >= 0}
 
 
 class VLMTextGen:
@@ -60,6 +83,7 @@ class VLMTextGen:
         self._speculative: Optional[SpeculativeSettings] = None
         self._tool_calls = False
         self._xml_tool_calls = False
+        self._stop_token_ids: set = set()
         self._status: dict = {}
         self._load_config()
         self._load()
@@ -204,6 +228,7 @@ class VLMTextGen:
                 "OpenVINO pipeline tokenizer.", exc
             )
             self.tokenizer = self._pipe.get_tokenizer()
+        self._stop_token_ids = _stop_token_ids(self._pipe)
         self._tool_calls = self._detect_tool_support()
         try:
             timings["warmup_s"] = self._warm_up()
@@ -353,11 +378,12 @@ class VLMTextGen:
         unknown = set(sampling or ()) - set(SAMPLING_KEYS)
         if unknown:
             raise ValueError(f"Unsupported sampling parameters: {sorted(unknown)}")
-        if self._speculative is not None and sampling:
+        penalties = set(sampling or ()) - {"seed"}   # a seed is harmless under greedy decoding
+        if self._speculative is not None and penalties:
             # Draft verification compares raw greedy picks; penalised logits
             # would make the target disagree with its own drafts.
             raise UnsupportedRequestError(
-                f"{sorted(sampling)} are not supported by the active "
+                f"{sorted(penalties)} are not supported by the active "
                 f"{self._speculative.method} pipeline (greedy decoding only)"
             )
         if (tools or force_tool_call is not None) and not self._tool_calls:
@@ -452,9 +478,19 @@ class VLMTextGen:
         if temperature is not None:
             kwargs["temperature"] = float(temperature)
             kwargs["do_sample"] = float(temperature) > 0.0
-        for key, value in (sampling or {}).items():
+        sampling = dict(sampling or {})
+        seed = sampling.pop("seed", None)
+        for key, value in sampling.items():
             kwargs[key] = int(value) if key == "top_k" else float(value)
         config = ov_genai.GenerationConfig(**kwargs)
+        if self._stop_token_ids:
+            # A fresh config only gets the EOS from generation_config.json, which can
+            # miss the end-of-turn token; then a reply runs on into invented turns.
+            config.stop_token_ids = set(self._stop_token_ids)
+        if kwargs["do_sample"]:
+            # GenerationConfig seeds sampling with 0, so equal requests would get
+            # equal replies; a request without a seed gets a fresh one.
+            config.rng_seed = int(seed) % 2**32 if seed is not None else secrets.randbits(32)
         if self._speculative is not None:
             # Greedy verification with a fixed draft window; the runtime owns
             # drafting and acceptance.

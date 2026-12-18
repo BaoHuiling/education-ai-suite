@@ -145,7 +145,7 @@ def _include_usage(chat_req) -> bool:
 
 
 _SAMPLING_FIELDS = ("top_p", "top_k", "repetition_penalty", "presence_penalty",
-                    "frequency_penalty")
+                    "frequency_penalty", "seed")
 
 
 def _sampling(chat_req) -> Optional[dict]:

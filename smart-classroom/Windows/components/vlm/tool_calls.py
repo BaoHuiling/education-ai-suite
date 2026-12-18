@@ -481,9 +481,24 @@ def parse_call_body(body: str, tools: list) -> tuple:
     raise ToolOutputError("model produced an unrecognized tool-call format")
 
 
-def _xml_value(value: str, schema: dict):
+def _value_types(schema) -> list:
+    """JSON types a value may take, including those of its anyOf/oneOf/allOf branches.
+
+    An optional parameter is often ``anyOf: [{type: array}, {type: null}]`` with no
+    top-level ``type``; its XML text must still be read as JSON.
+    """
+    if not isinstance(schema, dict):
+        return []
     types = schema.get("type")
-    types = types if isinstance(types, list) else ([types] if types else [])
+    types = list(types) if isinstance(types, list) else ([types] if types else [])
+    for key in ("anyOf", "oneOf", "allOf"):
+        for sub in schema.get(key) or []:
+            types += _value_types(sub)
+    return types
+
+
+def _xml_value(value: str, schema: dict):
+    types = _value_types(schema)
     if not types or "string" in types:
         return value
     try:

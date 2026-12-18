@@ -59,7 +59,8 @@ class TextGenHandler:
 
         ``sampling`` holds the request's own decoding parameters (``top_p``,
         ``top_k``, ``repetition_penalty``, ``presence_penalty``,
-        ``frequency_penalty``); omitted keys keep the runtime defaults.
+        ``frequency_penalty``, ``seed``); omitted keys keep the runtime
+        defaults, and a sampled request without a seed gets a random one.
 
         Every call is timed as one model-call record (queue wait separate from
         latency) attributed to the stage open in the caller's context."""
