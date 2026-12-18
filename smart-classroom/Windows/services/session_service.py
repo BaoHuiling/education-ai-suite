@@ -247,8 +247,11 @@ def list_artifacts(session_id: str) -> dict:
     return {"session_id": session_id, "artifacts": artifacts}
 
 
-def artifact_file(session_id: str, stage: str) -> tuple[str, Path]:
+def artifact_file(session_id: str, stage: str, timestamps: bool = False) -> tuple[str, Path]:
     """`(kind, path)` for one stage's artifact, checked to exist.
+
+    `timestamps` picks the transcript with `[start-end]` times on every line
+    (transcribe only), for callers that cite a time in the class.
 
     Raises SessionNotFound for an unknown session and ArtifactNotFound for a
     stage with no preview or with nothing written - the caller cannot tell those
@@ -262,15 +265,19 @@ def artifact_file(session_id: str, stage: str) -> tuple[str, Path]:
         raise ArtifactNotFound(f"stage {stage!r} has no previewable output")
 
     kind, resolve = entry
+    if timestamps:
+        if stage != FEATURE_STAGE["asr"]:
+            raise ArtifactNotFound(f"stage {stage!r} has no timestamped output")
+        resolve = SessionPaths.timestamped_transcript_path
     path = resolve(session_id)
     if not path.is_file():
         raise ArtifactNotFound(f"no {stage} output on disk for session {session_id}")
     return kind, path
 
 
-def read_text_artifact(session_id: str, stage: str) -> dict:
+def read_text_artifact(session_id: str, stage: str, timestamps: bool = False) -> dict:
     """One stage's artifact, as text for the caller to lay out itself."""
-    kind, path = artifact_file(session_id, stage)
+    kind, path = artifact_file(session_id, stage, timestamps)
 
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:

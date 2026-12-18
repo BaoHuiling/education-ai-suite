@@ -413,6 +413,29 @@ def test_read_text_artifact_returns_the_file():
     assert "上课" in result["content"]
 
 
+def test_read_text_artifact_timestamped_transcript():
+    """Agents that cite a time in the class need the transcript with times;
+    the plain one stays the default for the history preview."""
+    from utils.session_paths import SessionPaths
+
+    req = _reg()
+    register_session(req)
+    plain = SessionPaths.transcript_path(req.session_id)
+    os.makedirs(plain.parent, exist_ok=True)
+    plain.write_text("教师: 上课。\n", encoding="utf-8")
+    # Not written yet: nothing to show, even though the plain transcript exists.
+    _expect_raises(ArtifactNotFound, lambda: read_text_artifact(req.session_id, "transcribe", timestamps=True))
+
+    SessionPaths.timestamped_transcript_path(req.session_id).write_text("[0-12] 教师: 上课。\n", encoding="utf-8")
+    result = read_text_artifact(req.session_id, "transcribe", timestamps=True)
+    assert result["kind"] == "transcript"
+    assert result["filename"] == "transcription_ts.txt"
+    assert result["content"].startswith("[0-12]")
+    assert read_text_artifact(req.session_id, "transcribe")["filename"] == "transcription.txt"
+    # Only the transcript has a timestamped form.
+    _expect_raises(ArtifactNotFound, lambda: artifact_file(req.session_id, "summarize", timestamps=True))
+
+
 def test_mindmap_artifact_is_the_mmd_source_not_the_report_png():
     """The .mmd is what the stage itself wrote, so it is there for every session
     that got that far; the PNG only exists once the UI screenshots the live view
