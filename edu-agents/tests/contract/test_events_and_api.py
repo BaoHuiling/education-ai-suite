@@ -278,3 +278,12 @@ def test_sc_sessions_lists_what_a_source_offers(dry: DryRun) -> None:
     assert by_id["demo-math-7"]["imported"]
     bad = dry.api("GET", "/sc-sessions", params={"source": "nope"})
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "unknown_source"
+
+
+def test_the_backend_serves_the_reference_ui(tmp_path: Path) -> None:
+    ui = tmp_path / "dist"
+    ui.mkdir()
+    (ui / "index.html").write_text("<!doctype html><title>edu-agents</title>", encoding="utf-8")
+    with DryRun(ui_dir=ui) as dry:
+        assert "edu-agents" in dry.client.get("/").text
+        assert dry.api("GET", "/health").json()["status"] == "ok"      # the API still wins under /api

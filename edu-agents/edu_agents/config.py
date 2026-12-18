@@ -84,6 +84,7 @@ class Settings(BaseModel):
     packs_dir: Path = REPO_ROOT / "packs"
     types_dir: Path = REPO_ROOT / "types"
     locales_dir: Path = REPO_ROOT / "locales"
+    ui_dir: Path | None = REPO_ROOT / "ui" / "dist"     # the reference UI build, served at /; None = API only
     # Smart Classroom's address. Its model (/v1) writes the drafts and its sessions API gives the classes.
     sc_url: str = SC_LOCAL_URL
     llm_profiles: dict[str, LLMProfile] = Field(default_factory=lambda: {"default": LLMProfile()})
