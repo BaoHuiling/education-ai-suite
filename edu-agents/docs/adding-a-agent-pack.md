@@ -40,7 +40,7 @@ The core provides these for every agent. The pack does not write them:
 - the teacher review steps;
 - the event stream the UI shows.
 
-If your agent needs a flow the graph cannot express, ask for a template change in the core. Do not work around it inside a hook. See §11.
+If your agent needs a flow the graph cannot express, ask for a template change in the core. Do not work around it inside a hook. See §12.
 
 ## 2. Start a pack
 
@@ -128,6 +128,7 @@ Import only from `edu_agents.pack_api` (see §10).
 | `scripted_plan(ctx)` | `scripted_plan` | the plan (a dict) | runs each `scripted_steps` tool with no arguments |
 | `accept(plan, ctx)` | `check_plan` | `list[str]`: problems with the plan | none |
 | `cited(plan)` | `check_plan` | the evidence IDs the plan cites | every string under an `evidence` key |
+| `describe_plan(plan, ctx)` | `planner`, `scripted_plan` | `list[str]`: one line per part of the plan for the step log (`phase.finished` details). IDs, types and times only, no class text | slot id, type, difficulty, number of citations |
 | `estimate_write_calls(plan, ctx)` | `planner`, review | LLM calls the write stage will need (reserved in the budget) | 1 |
 | `work_items(plan, req, ctx)` | `dispatch` | `list[WorkItem]`: one per `write` call; each names its `targets` | one item for everything |
 | `write(item, ctx)` | `write` (in parallel) | `WorkResult(outputs={target: …}, problems={target: […]})` | empty output |
@@ -157,7 +158,7 @@ The core always runs the checks below, in this order. You customize them with JS
 
 ### 5.1 Params: when the mission starts
 
-`params_schema` is a JSON Schema. `POST /missions` rejects params that do not match it with `400 invalid_params`, and the UI builds the start form from it. Put every range and every allowed value here. The homework pack uses it for `question_count` (1–10), `question_types` and `grade`.
+`params_schema` is a JSON Schema. `POST /missions` rejects params that do not match it with `400 invalid_params`, and the UI builds the start form from it. Put every range and every allowed value here. The homework pack uses it for `question_count` (1–10), `question_types` and `grade`. Labels for the form go next to each property: `"x-labels": {"zh-CN": …, "en-US": …}`, and for allowed values `"x-enum-labels": {value: {"zh-CN": …, "en-US": …}}`. Without them the UI shows the raw key.
 
 ### 5.2 Inputs: `ensure`
 
@@ -343,10 +344,11 @@ The mock LLM plays the planner, the writer and the critic of the homework templa
 
 | Role | Behaviours |
 |---|---|
-| planner | `garbage`, `abstain`, `loop`, `ask`, `invent`, `bank` |
-| writer | `bad_answer_first` |
+| planner | `garbage`, `abstain`, `loop`, `reread` (keeps reading until reading tools are taken away), `by_topic` (reads segments by topic ID first), `ask`, `invent`, `bank` |
+| writer | `bad_answer_first`, `same_question_first` (every first version asks the same question) |
 | critic | `disagree_first` |
 | any role | `infra_once: [role]`, `delay_s: {role: seconds}` |
+| the provider | `offline: "<reason>"`: the provider reports itself down, so the agents are listed as unavailable |
 
 A pack with other prompts can still run on the mock, but the content will not be meaningful. Test the pack's own logic, such as `accept`, `validate` and `edited`, as plain functions too.
 

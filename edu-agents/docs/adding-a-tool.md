@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Adding a tool
 
-A tool is how the planner model and your hooks reach materials and the model. This page shows how to add one. For the rest of a pack, see the [pack guide](pack-guide.md).
+A tool is how the planner model and your hooks reach materials and the model. This page shows how to add one. For the rest of a pack, see the [pack guide](adding-a-agent-pack.md).
 
 ## 1. Pack tool or core tool
 
@@ -183,7 +183,7 @@ Don't repeat these checks in your tool.
 Only for a tool that several agents use, or one that writes or leaves the device:
 
 1. Add the function, its argument model and its `ToolSpec` to `edu_agents/tools/builtin.py`, and return it from `builtin_tools()`. A core tool's name has no pack prefix.
-2. Add a row to the core tool table in the [pack guide, section 6](pack-guide.md#6-tools).
+2. Add a row to the core tool table in the [pack guide, section 6](adding-a-agent-pack.md#6-tools).
 3. Add tests under `tests/`.
 4. Packs list it in `manifest.yaml` to use it.
 

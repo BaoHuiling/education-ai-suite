@@ -25,7 +25,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "<id>.yaml of a material type in a type pack (contracts §4.2). Guide: docs/pack-guide.md.",
+  "description": "<id>.yaml of a material type in a type pack (contracts §4.2). Guide: docs/adding-a-agent-pack.md.",
   "properties": {
     "api_version": {
       "description": "Version of this format (1).",

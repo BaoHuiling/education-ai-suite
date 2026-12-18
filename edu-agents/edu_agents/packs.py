@@ -135,7 +135,7 @@ class OutputCfg(BaseModel):
 
 
 class Manifest(BaseModel):
-    """manifest.yaml of an agent pack (contracts §5.1). Guide: docs/pack-guide.md."""
+    """manifest.yaml of an agent pack (contracts §5.1). Guide: docs/adding-a-agent-pack.md."""
 
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True, title="edu-agents pack manifest")
     api_version: Literal[1]

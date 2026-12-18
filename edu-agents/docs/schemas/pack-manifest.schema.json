@@ -278,7 +278,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "manifest.yaml of an agent pack (contracts §5.1). Guide: docs/pack-guide.md.",
+  "description": "manifest.yaml of an agent pack (contracts §5.1). Guide: docs/adding-a-agent-pack.md.",
   "properties": {
     "api_version": {
       "const": 1,
