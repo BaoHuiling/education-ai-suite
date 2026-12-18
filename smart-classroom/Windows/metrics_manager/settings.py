@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
-DEFAULT_PORT = 9095  # not upstream's 9090: ChromaDB held it when this was chosen; kept for existing configs
+DEFAULT_PORT = 9095
 
 
 def _env(name: str, default: str) -> str:

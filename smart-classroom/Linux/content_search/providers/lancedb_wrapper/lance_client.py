@@ -6,7 +6,7 @@
 # no server process and no port, the data lives in LANCE_DATA_DIR.
 #
 # The public methods and return shapes are the ones the indexer, retriever and
-# reranker were written against (they came from the ChromaDB wrapper):
+# reranker use:
 #   ping, load_collection, create_collection, insert, delete, get, query, query_all
 # query() takes the search API's `filter` object as is and turns it into a
 # LanceDB SQL filter (_filter_sql), using the table schema to tell list columns
@@ -70,7 +70,7 @@ def _arrow_type(value):
     if isinstance(value, bool):
         return pa.bool_()
     if isinstance(value, (int, float)):
-        return pa.float64()          # int and float compare numerically, as in Chroma
+        return pa.float64()          # int and float compare numerically
     if isinstance(value, str):
         return pa.string()
     if isinstance(value, (list, tuple)):
@@ -282,8 +282,8 @@ class LanceClientWrapper:
         return self._shared.table(name)
 
     def load_collection(self, collection_name: str):
-        # Always succeeds, like Chroma's get_or_create. The table itself is
-        # created on the first insert, once the vector dimension is known.
+        # Always succeeds. The table itself is created on the first insert, once
+        # the vector dimension is known.
         self.collection = _CollectionRef(collection_name)
         return self.collection
 
