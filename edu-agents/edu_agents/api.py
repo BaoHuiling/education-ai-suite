@@ -15,6 +15,7 @@ import jsonschema
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -134,6 +135,21 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
     # missions
     # =========================================================================================
 
+    def input_titles(row: dict[str, Any]) -> list[str]:
+        """What the mission works on, for lists and the review queue: the input materials' titles, or
+        the SC session IDs asked for while the inputs are not frozen yet."""
+        out: list[str] = []
+        for refs in (loads(row["inputs"], {}) or {}).values():
+            for ref in refs if isinstance(refs, list) else [refs]:
+                try:
+                    out.append(services.store.get(MaterialRef(material_id=ref["material_id"], version=ref.get("version"))).title)
+                except (NotFound, KeyError, TypeError):
+                    continue
+        if not out:
+            asked = (loads(row["request"]) or {}).get("inputs") or {}
+            out = [str(v["sc_session_id"]) for v in asked.values() if isinstance(v, dict) and "sc_session_id" in v]
+        return out[:5]
+
     def mission_view(row: dict[str, Any]) -> dict[str, Any]:
         req = loads(row["request"])
         itr = None
@@ -156,7 +172,8 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
             "status": row["status"], "phase": row["phase"],
             "phases": [{"id": k, "label": LABELS.get(k, {}), "kind": KIND.get(k, "code"), "state": v}
                        for k, v in phases.items()],
-            "interrupt": itr, "inputs": loads(row["inputs"], {}), "params": req.get("params", {}),
+            "interrupt": itr, "inputs": loads(row["inputs"], {}), "input_titles": input_titles(row),
+            "params": req.get("params", {}),
             "goal": req.get("goal"), "locale": req.get("locale") or services.profile.default_locale,
             "plan_source": row["plan_source"], "round": row["round"],
             "budget": {"llm_calls": {"used": services.missions.scratch_count(row["id"], "llm"),
@@ -299,7 +316,7 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
             if row is None:
                 continue
             out.append({"mission_id": rec["mission_id"], "agent": {"id": row["agent_id"], "version": row["agent_version"]},
-                        "interrupt": rec["payload"], "opened_at": rec["created_at"]})
+                        "interrupt": rec["payload"], "opened_at": rec["created_at"], "input_titles": input_titles(row)})
         return out
 
     # =========================================================================================
@@ -436,6 +453,9 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
         return {**services.health(), "version": __version__}
 
     app.include_router(r)
+    ui = services.settings.ui_dir
+    if ui is not None and (ui / "index.html").is_file():   # the reference UI, same origin as the API
+        app.mount("/", StaticFiles(directory=ui, html=True), name="ui")
     return app
 
 
