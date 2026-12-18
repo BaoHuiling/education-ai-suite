@@ -495,6 +495,10 @@ run, read from `<session>/logs/stage_events.jsonl`.
 
 *Windows only.* Returns one stage output as text.
 
+| Query | Description |
+|---|---|
+| `timestamps` | `true` returns `transcription_ts.txt` instead of `transcription.txt`: every line starts with `[start-end]` in seconds. Only for the `transcribe` stage. Default `false`. |
+
 **Response `200`:** the fields of the artifact list entry, plus:
 
 | Field | Description |
@@ -504,7 +508,8 @@ run, read from `<session>/logs/stage_events.jsonl`.
 | `truncated` | `true` if the file is larger than 2 MiB and `content` was cut. |
 
 **Errors:** `404` if the session does not exist, the stage has no output listed
-above, or the file has not been written.
+above, the file has not been written, or `timestamps=true` is used with a stage
+other than `transcribe`.
 
 ---
 

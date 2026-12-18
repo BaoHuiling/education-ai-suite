@@ -101,11 +101,14 @@ def list_session_artifacts(session_id: str):
 
 
 @router.get("/{session_id}/artifacts/{stage}", response_model=ArtifactTextResponse)
-def get_session_artifact(session_id: str, stage: str):
+def get_session_artifact(session_id: str, stage: str, timestamps: bool = False):
     """One stage's output, as the text it was written as - the preview lays it
-    out itself, rather than being handed something already rendered."""
+    out itself, rather than being handed something already rendered.
+
+    `timestamps=true` (transcribe only) returns the transcript with a
+    `[start-end]` time on every line."""
     try:
-        return session_service.read_text_artifact(session_id, stage)
+        return session_service.read_text_artifact(session_id, stage, timestamps)
     except SessionNotFound as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ArtifactNotFound as e:
