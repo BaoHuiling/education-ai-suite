@@ -57,7 +57,8 @@ class ToolExecutor:
                 return self._finish(name, call_id, "-", failed("invalid_args", "arguments are not valid JSON"))
         args = args or {}
         args_digest = digest({"tool": name, "args": args})
-        self.emit("tool.called", {"tool": name, "call_id": call_id, "args_digest": args_digest})
+        self.emit("tool.called", {"tool": name, "call_id": call_id, "args_digest": args_digest,
+                                  "display": self._display(name, args)})
 
         # 1. allowlist and availability
         spec = self.registry.get(name)
@@ -106,6 +107,15 @@ class ToolExecutor:
         if result.ok and spec.side_effect in ("read", "compute") and spec.idempotent:
             self.scratch.put(cache_key, "tool", result.public())
         return self._finish(name, call_id, args_digest, result)
+
+    def _display(self, name: str, args: dict[str, Any]) -> str:
+        spec = self.registry.get(name)
+        if spec is None:
+            return ""
+        try:
+            return str(spec.display(spec.args.model_validate(args)))[:200]
+        except Exception:  # noqa: BLE001 - invalid arguments are reported by the call itself
+            return ""
 
     def _finish(self, name: str, call_id: str, args_digest: str, result: ToolResult) -> ToolResult:
         self.emit("tool.result", {

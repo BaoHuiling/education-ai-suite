@@ -152,6 +152,12 @@ def test_a_repeated_question_is_rewritten_before_the_draft() -> None:
         assert items[0]["stem"].startswith("[q1 v1] A cage holds")
         # the mock pastes the feedback (which quotes q1) into the stem, so it may take a second rewrite
         assert not items[1]["stem"].startswith("[q2 v1]") and "nearly the same question as q1" in items[1]["stem"]
+        # the step log says why q2 was written again
+        events = dry.api("GET", f"/missions/{m['id']}/events", headers={"Accept": "application/json"}).json()["events"]
+        validate = next(e["data"] for e in events if e["type"] == "phase.finished" and e["data"]["phase"] == "validate")
+        assert validate["details"][0].startswith("q2: nearly the same question as q1") and validate["details"][-1] == "rewrite q2"
+        rewrite = [e["data"] for e in events if e["type"] == "phase.finished" and e["data"]["phase"] == "dispatch"][1]
+        assert any(d.startswith("q2: nearly the same question as q1") for d in rewrite["details"])
 
 
 def _bank_item(dry: DryRun) -> Any:

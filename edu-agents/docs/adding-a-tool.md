@@ -148,6 +148,7 @@ Keyword fields, all optional:
 | `timeout_s` | `30` | Time limit of a `read` or `compute` run. A `model` tool is bounded by the LLM provider's timeout instead. |
 | `max_observation` | `2000` | The observation is cut to this many characters. |
 | `reads_pii` | `False` | Declare `True` if the tool reads student data, such as a transcript. The M1 runtime records it but does not act on it yet. |
+| `display` | empty: the step log shows only the tool name | `display(args) -> str`: what the step log shows of a call, built from the validated arguments, e.g. `topics t2, t3`. IDs, counts and types only: never text from the class or text the model wrote (a query can echo a student's words). It goes into the `tool.called` event, cut to 200 characters; an exception in it is ignored. |
 
 ## 4. What the executor does for you
 
@@ -159,7 +160,7 @@ Every call, from the planner or from a hook, goes through the executor, in this 
 4. **Budget.** If fewer model calls are left than `cost.llm_calls`, the call is refused and the mission degrades (contracts §4.3).
 5. **Repeat calls.** A `read` or `compute` tool with `idempotent=True` runs once per mission for the same arguments. A repeat gets the stored result with `progress=False`. Model tools always run again, so a teacher's "regenerate" gets a new answer.
 6. **Run.** It runs with the time limit. An exception in your code becomes `tool_failed` for the model and is logged; it does not crash the mission. The observation is cut to `max_observation`.
-7. **Events.** Every call emits `tool.called` and `tool.result`.
+7. **Events.** Every call emits `tool.called` (with your `display`) and `tool.result` (with your `summary`).
 
 Don't repeat these checks in your tool.
 

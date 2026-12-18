@@ -390,37 +390,69 @@ def _validate(ctx: ToolContext, args: ValidateArgs) -> ToolResult:
     return ToolResult(True, summary, obs, {"items": per_item, "general": general})
 
 
+def _ids(ids: list[str]) -> str:
+    return ", ".join(ids) if len(ids) <= 4 else f"{ids[0]} … {ids[-1]} ({len(ids)})"
+
+
+def _show_segments(a: SegmentsArgs) -> str:
+    if a.topic_ids:
+        return f"topics {_ids(a.topic_ids)}"
+    if a.seg_ids:
+        return f"segments {_ids(a.seg_ids)}"
+    return f"from {_fmt_t(a.from_s or 0)} to {_fmt_t(a.to_s or 0)}"
+
+
+def _show_search(a: SearchArgs) -> str:      # the query is the model's own text: not shown
+    return f"keyword search, up to {a.k}" + (f", {a.role} speech" if a.role else "")
+
+
+def _show_item_search(a: ItemSearchArgs) -> str:
+    parts = [f"type {a.type}"] if a.type else []
+    if a.knowledge_points:
+        parts.append(f"{len(a.knowledge_points)} knowledge points")
+    return "item bank" + (f": {', '.join(parts)}" if parts else "") + f", up to {a.k}"
+
+
+def _show_generate(a: GenerateArgs) -> str:
+    slots = _ids([s.id for s in a.slots])
+    if a.feedback:
+        return f"rewrite {slots} following feedback"
+    return f"write {slots} from {len(a.evidence)} segments"
+
+
 def builtin_tools() -> dict[str, ToolSpec]:
     specs = [
         ToolSpec("session_get_topics", "1.0.0",
                  "List the topics of the class session with their time ranges and first/last segment IDs.",
                  {"zh-CN": "读取课堂主题", "en-US": "Read session topics"}, _Args, None, "read", Cost(),
-                 _get_topics, needs_types=(SESSION,), reads_pii=True),
+                 _get_topics, needs_types=(SESSION,), reads_pii=True, display=lambda a: "all topics"),
         ToolSpec("session_get_summary", "1.0.0", "Read the summary of the class session.",
                  {"zh-CN": "读取课堂摘要", "en-US": "Read session summary"}, _Args, None, "read", Cost(),
-                 _get_summary, needs_types=(SESSION,)),
+                 _get_summary, needs_types=(SESSION,), display=lambda a: "class summary"),
         ToolSpec("session_search_transcript", "1.0.0",
                  "Search the class transcript. Returns matching segments with IDs, times, speaker role and text.",
                  {"zh-CN": "检索课堂转写", "en-US": "Search transcript"}, SearchArgs, None, "read", Cost(),
-                 _search, needs_types=(SESSION,), reads_pii=True),
+                 _search, needs_types=(SESSION,), reads_pii=True, display=_show_search),
         ToolSpec("session_get_segments", "1.0.0",
                  "Read transcript segments: by topic_ids (e.g. [\"t3\"], up to 4 topics; long topics are sampled), "
                  "by seg_ids, or by a time range from_s..to_s in seconds. At most 40 segments.",
                  {"zh-CN": "读取转写片段", "en-US": "Read transcript segments"}, SegmentsArgs, None, "read", Cost(),
-                 _get_segments, needs_types=(SESSION,), reads_pii=True, max_observation=6000),
+                 _get_segments, needs_types=(SESSION,), reads_pii=True, max_observation=6000,
+                 display=_show_segments),
         ToolSpec("item_search", "1.0.0",
                  "Find approved questions in the item bank by knowledge points, type or text.",
                  {"zh-CN": "检索题库", "en-US": "Search item bank"}, ItemSearchArgs, None, "read", Cost(),
-                 _item_search, needs_types=(ITEM,)),
+                 _item_search, needs_types=(ITEM,), display=_show_item_search),
         ToolSpec("item_generate", "1.0.0", "Write questions for plan slots from evidence segments.",
                  {"zh-CN": "生成题目", "en-US": "Write questions"}, GenerateArgs, None, "model",
-                 Cost(llm_calls=1, seconds=60), _generate, idempotent=False, timeout_s=180),
+                 Cost(llm_calls=1, seconds=60), _generate, idempotent=False, timeout_s=180, display=_show_generate),
         ToolSpec("item_revise", "1.0.0", "Rewrite questions following the feedback per slot.",
                  {"zh-CN": "修改题目", "en-US": "Revise questions"}, GenerateArgs, None, "model",
-                 Cost(llm_calls=1, seconds=60), _generate, idempotent=False, timeout_s=180),
+                 Cost(llm_calls=1, seconds=60), _generate, idempotent=False, timeout_s=180, display=_show_generate),
         ToolSpec("assessment_validate", "1.0.0",
                  "Check items: answer among options, duplicates, plan coverage, evidence present.",
                  {"zh-CN": "检查作业", "en-US": "Check assessment"}, ValidateArgs, None, "compute", Cost(),
-                 _validate, max_observation=4000),
+                 _validate, max_observation=4000,
+                 display=lambda a: f"check {len(a.items)} questions"),
     ]
     return {s.name: s for s in specs}

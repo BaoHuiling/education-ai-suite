@@ -135,6 +135,7 @@ class ToolSpec:
     max_observation: int = 2000
     available: Callable[[ToolContext], str | None] = lambda ctx: None
     precondition: Callable[[ToolContext, Any], str | None] = lambda ctx, a: None
+    display: Callable[[Any], str] = lambda a: ""
 
     def openai(self) -> dict[str, Any]:
         schema = self.args.model_json_schema()
