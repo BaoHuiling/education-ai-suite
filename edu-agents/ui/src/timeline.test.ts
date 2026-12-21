@@ -57,6 +57,14 @@ describe('buildTimeline', () => {
     expect(seconds(first.startedAt, first.finishedAt)).toBe(6)
   })
 
+  it('leaves token counts empty when the model server reports no usage', () => {
+    const t = buildTimeline([
+      ev('phase.started', { phase: 'planner' }),
+      ev('llm.call', { role: 'homework/planner', latency_ms: 900, usage: {}, finish_reason: 'stop' }),
+    ])
+    expect(t.steps[0].models[0]).toMatchObject({ promptTokens: null, completionTokens: null })
+  })
+
   it('marks self-corrections and passes', () => {
     const checks = tl.steps.filter((s) => s.phase === 'check_plan')
     expect(checks.map((s) => s.tone)).toEqual(['fix', 'ok'])

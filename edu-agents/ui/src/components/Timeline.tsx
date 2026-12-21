@@ -44,7 +44,9 @@ function StepCard({ step, live }: { step: Step; live: boolean }) {
               <li key={i}>
                 <span className="model-role">{m.role.split('/').pop()}</span>
                 <span>{duration(m.latencyMs / 1000)}</span>
-                <span>{t('mission.tokens', { prompt: m.promptTokens.toLocaleString(), completion: m.completionTokens.toLocaleString() })}</span>
+                {m.promptTokens !== null && m.completionTokens !== null && (
+                  <span>{t('mission.tokens', { prompt: m.promptTokens.toLocaleString(), completion: m.completionTokens.toLocaleString() })}</span>
+                )}
                 {m.finishReason && m.finishReason !== 'stop' && m.finishReason !== 'tool_calls' && <span className="warn">{m.finishReason}</span>}
               </li>
             ))}
