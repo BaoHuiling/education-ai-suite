@@ -20,8 +20,9 @@ export interface ToolCall {
 export interface ModelCall {
   role: string
   latencyMs: number
-  promptTokens: number
-  completionTokens: number
+  /** null when the model server reports no usage (OVMS behind Smart Classroom on Linux). */
+  promptTokens: number | null
+  completionTokens: number | null
   finishReason: string
 }
 
@@ -130,8 +131,9 @@ export function buildTimeline(events: MissionEvent[]): Timeline {
       }
       case 'llm.call': {
         const usage = d.usage ?? {}
+        const tokens = (v: unknown) => (v === undefined || v === null ? null : Number(v))
         ;(open() ?? steps[steps.length - 1])?.models.push({ role: String(d.role ?? ''), latencyMs: Number(d.latency_ms ?? 0),
-          promptTokens: Number(usage.prompt_tokens ?? 0), completionTokens: Number(usage.completion_tokens ?? 0),
+          promptTokens: tokens(usage.prompt_tokens), completionTokens: tokens(usage.completion_tokens),
           finishReason: String(d.finish_reason ?? '') })
         break
       }
