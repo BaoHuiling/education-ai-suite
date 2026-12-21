@@ -768,8 +768,12 @@ def output_review(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     if action == "approve":
         if value.get("artifact_version") != art["version"]:
             raise HookError("approval names a different version")
-        store.set_review(ref, Review(state="approved", approved_by="local", approved_at=now_iso(),
-                                     approval_hash=art["sha256"], approved_version=art["version"]))
+        approved = store.set_review(ref, Review(state="approved", approved_by="local", approved_at=now_iso(),
+                                                approval_hash=art["sha256"], approved_version=art["version"]))
+        try:                                  # approved output can be another mission's input: make it searchable
+            ctx.deps.services.retrieval.index(approved)
+        except Exception as exc:              # search is a convenience; the approval stands
+            log.warning("indexing the approved artifact %s failed: %s", approved.id, exc)
         return {"review": review, "route": "finalize"}
     if action == "reject":
         store.set_review(ref, Review(state="rejected"))

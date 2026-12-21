@@ -9,5 +9,6 @@ title: {zh-CN: 作业 / 小测, en-US: Homework / quiz}
 fields_schema: schemas/core.assessment.fields.json
 file_roles:
   content: {mime: [application/json], required: true}
+extractor: edu_agents_types_core.extractors:extract_assessment   # -> a text chunk per question
 locators: [item, whole]
 pii: false

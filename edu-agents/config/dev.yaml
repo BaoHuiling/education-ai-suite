@@ -7,6 +7,8 @@
 #   .venv/Scripts/python -m edu_agents
 data_root: .dev-data/data
 sc_url: http://127.0.0.1:8000        # SC's model (/v1)
+# SC's content_search (semantic search); SC starts it when its content search feature is on
+content_search_url: http://127.0.0.1:9011
 session_sources:
   # SC's session folder, read directly: <Project.location>/<Project.name> from SC's runtime_config.yaml
   - {kind: sc_local_dir, root: ../smart-classroom/Windows/storage/smart-classroom}

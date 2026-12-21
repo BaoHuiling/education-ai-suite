@@ -90,12 +90,13 @@ class ToolContext:
 
     def __init__(self, *, mission_id: str, locale: str, params: dict[str, Any],
                  inputs: dict[str, list[MaterialRef]], store: Any, llm: Callable[[str, ChatRequest], ChatResult],
-                 prompt: Callable[[str], str], capabilities: Callable[[str], Any]):
+                 prompt: Callable[[str], str], capabilities: Callable[[str], Any], retrieval: Any = None):
         self.mission_id = mission_id
         self.locale = locale
         self.params = params
         self.inputs = inputs
         self.store = store
+        self.retrieval = retrieval          # ReadOnlyRetrieval: search and read chunks
         self._llm = llm
         self.prompt = prompt
         self.capabilities = capabilities
@@ -115,6 +116,10 @@ class ToolContext:
     def first(self, type_id: str) -> Material | None:
         found = self.materials(type_id)
         return found[0] if found else None
+
+    def handles(self) -> dict[str, MaterialRef]:
+        """The mission's inputs by the names the model uses: ``<input>#<n>``, e.g. ``bank#2`` (from 1)."""
+        return {f"{name}#{n}": ref for name, refs in self.inputs.items() for n, ref in enumerate(refs, 1)}
 
 
 @dataclass(frozen=True)

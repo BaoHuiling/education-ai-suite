@@ -262,6 +262,9 @@ The planner and your hooks reach materials and the model through tools. List the
 | `item_search` | read | searches approved items in the bank |
 | `item_generate`, `item_revise` | model | the shared content engine: writes or revises items for slots from evidence |
 | `assessment_validate` | compute | checks the structure of an assessment |
+| `material_query` | read | lists the mission's inputs of any type, by type and field values, with handles such as `bank#2` |
+| `material_search` | read | searches the text of the inputs, keyword and semantic; hits are evidence with a locator |
+| `material_read` | read | reads an input's text from a chunk on, or one file or derived form, up to `max_chars` |
 
 **Your own tools.** Put them in `tools.py`, which exports `TOOLS`, a list of `ToolSpec`, and list them in `tools`. Rules:
 
@@ -297,6 +300,18 @@ def to_markdown(content: dict, artifact: dict, locale: str) -> tuple[bytes, str,
     return text.encode("utf-8"), "text/markdown", "md"        # data, MIME type, file extension
 ```
 
+For Word, `pack_api` has `DocxWriter`, so the pack needs no library of its own (see `packs/homework/exporters.py`):
+
+```python
+from edu_agents.pack_api import DOCX_MIME, DocxWriter
+
+def to_docx(content: dict, artifact: dict, locale: str) -> tuple[bytes, str, str]:
+    doc = DocxWriter(locale)                  # zh-* locales get an East Asian font
+    doc.heading(artifact["title"], level=0)
+    doc.paragraph("What do leaves need?", lead="1.")
+    return doc.to_bytes(), DOCX_MIME, "docx"
+```
+
 ## 9. Material types
 
 If the agent reads or writes a kind of material that does not exist yet, add a type pack under `types/<pack>/`:
@@ -304,6 +319,8 @@ If the agent reads or writes a kind of material that does not exist yet, add a t
 - `<id>.yaml`, which has a schema for editor help;
 - the fields schema;
 - optionally an extractor, which parses the files into derived forms such as `segments` or `pages`, and into text chunks.
+
+The chunks are what search finds (`material_search`, `GET /materials?q=`). Each is `{"chunk_id", "text", "locator"}`; the locator says where in the material the text is, in one of the type's `locators` kinds, so a hit can be cited. Without an extractor, materials of the type are stored but not searchable.
 
 See `types/sc` for an extractor. Enable the type pack in the geo profile (`type_packs`).
 

@@ -89,6 +89,9 @@ class Settings(BaseModel):
     sc_url: str = SC_LOCAL_URL
     llm_profiles: dict[str, LLMProfile] = Field(default_factory=lambda: {"default": LLMProfile()})
     session_sources: list[SessionSourceConfig] | None = None   # None: SC's sessions API at `sc_url`
+    # SC's content_search for semantic search (Windows SC: http://127.0.0.1:9011; Linux SC: the app at
+    # sc_url, which passes it on). None: keyword search only.
+    content_search_url: str | None = None
     runner_slots: int = Field(default=1, ge=1)
     host: str = "127.0.0.1"
     port: int = 8100

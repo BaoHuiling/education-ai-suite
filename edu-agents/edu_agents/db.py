@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
-"""``data_root/db/edu-agents.sqlite``: materials, imports, missions, interrupts, events, scratch, exports.
+"""``data_root/db/edu-agents.sqlite``: materials, imports, missions, interrupts, events, scratch, exports,
+and the keyword index (``chunks``, ``chunks_fts``) with each version's indexing state.
 
 One connection guarded by a re-entrant lock. Writers are short; the runner, the API and the store share it.
 """
@@ -109,6 +110,30 @@ CREATE TABLE IF NOT EXISTS mission_scratch (
     created_at TEXT NOT NULL,
     PRIMARY KEY (mission_id, key)
 );
+CREATE TABLE IF NOT EXISTS chunks (
+    material_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    chunk_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    school TEXT NOT NULL,
+    text TEXT NOT NULL,
+    locator TEXT NOT NULL,
+    PRIMARY KEY (material_id, version, chunk_id)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(terms, tokenize='porter unicode61');
+CREATE TABLE IF NOT EXISTS index_state (
+    material_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    chunks INTEGER NOT NULL,
+    semantic TEXT NOT NULL,
+    remote TEXT NOT NULL DEFAULT '{}',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    retry_at REAL NOT NULL DEFAULT 0,
+    error TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (material_id, version)
+);
+CREATE INDEX IF NOT EXISTS index_state_semantic ON index_state(semantic);
 CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY,
     artifact_id TEXT NOT NULL,

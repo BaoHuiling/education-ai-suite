@@ -3,7 +3,7 @@
 """Core tools for M1–M2 (contracts §4.5, runtime §5.3).
 
 Read tools take their material from the mission's inputs, so the model never names a material ID.
-``material_search`` waits for the retrieval provider (contracts §8) and is not in this build.
+The generic material tools (``material_query``, ``material_search``, ``material_read``) are in materials.py.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from ..llm import ChatRequest
 from ..models import EvidenceRef, Locator, Material
 from . import Cost, ToolContext, ToolResult, ToolSpec, failed
+from .materials import material_tools
 
 SESSION = "sc.session"
 ITEM = "core.item"
@@ -466,4 +467,5 @@ def builtin_tools() -> dict[str, ToolSpec]:
                  _validate, max_observation=4000,
                  display=lambda a: f"check {len(a.items)} questions"),
     ]
+    specs += material_tools()
     return {s.name: s for s in specs}
