@@ -14,6 +14,8 @@ Everything runs on the same PC as Smart Classroom and uses SC's own language mod
 - Python 3.11 or later.
 - Node.js 20.19 or later, to build the app's pages.
 
+On Linux, edu-agents runs in Docker next to Smart Classroom's Docker deployment: see [On Linux (Docker)](#on-linux-docker).
+
 ## Install
 
 In a terminal, from the `edu-agents` folder:
@@ -52,6 +54,25 @@ This opens the edu-agents window and starts the edu-agents service; closing the 
 .venv/Scripts/python -m edu_agents --config config/dev-mock.yaml
 ```
 
+## On Linux (Docker)
+
+On Linux, Smart Classroom runs with Docker Compose, and edu-agents runs in a container of its own next to it. You need Docker Compose v2, and Smart Classroom started from this suite's `smart-classroom/Linux` folder (its setup script or its compose files). Start SC first, then:
+
+```bash
+cd edu-agents
+docker compose up -d --build
+```
+
+Open `http://<this machine>:8100/` in a browser, on this machine or another one in the network. Like SC's own page on Linux, the page has no login: keep the machine on a trusted network.
+
+The container:
+
+- reads SC's classes from SC's session folder, read-only: `../smart-classroom/Linux/storage/smart-classroom`. If SC keeps its storage somewhere else (SC's `STORAGE_DIR`), set `SC_SESSIONS_DIR=<that folder>/smart-classroom` before `docker compose up`;
+- uses SC's model through the port SC publishes on this machine, 8000;
+- keeps its data in the Docker volume `edu-agents_edu-agents-data`.
+
+`EDU_AGENTS_PORT` changes the port of the page (default 8100). Behind a proxy, the build uses `http_proxy` and `https_proxy` from your shell, as SC's own build does. To stop: `docker compose down`; `docker compose down -v` also deletes edu-agents' data.
+
 ## Make homework from a class
 
 1. On the home page, choose **New mission** on the homework agent.
@@ -78,6 +99,7 @@ edu-agents uses the Smart Classroom on the same PC, at `http://127.0.0.1:8000`: 
 | `config/sc-app.yaml` | The installed Smart Classroom app starting edu-agents. Data in `%LOCALAPPDATA%\SmartClassroom\edu-agents`, removed when SC is uninstalled with its data. |
 | `config/dev.yaml` (default) | Development: SC run from its source folder in this suite (`smart-classroom\Windows`), classes read straight from that folder's `storage`. Data in `edu-agents\.dev-data\data`. |
 | `config/dev-mock.yaml` | Trying it without Smart Classroom. Data in `edu-agents\.dev-data\mock`. |
+| `config/docker.yaml` | The Linux container of `compose.yaml`: paths inside the container (classes in `/sc-sessions`, data in `/data`). |
 
 To change something, copy one of them and start with `--config` pointing at your copy. Relative paths in a file start at the `edu-agents` folder.
 

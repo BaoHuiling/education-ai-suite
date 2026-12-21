@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+.venv/
+.dev-data/
+**/__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+tests/
+docs/
+ui/node_modules/
+ui/dist/
+ui/tsconfig.tsbuildinfo

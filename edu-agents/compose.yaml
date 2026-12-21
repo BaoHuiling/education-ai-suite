@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+#
+# Start Smart Classroom first.
+# Then cd edu-agents && docker compose up -d --build
+# Then open http://<this machine>:8100/.
+#
+# From Smart Classroom it uses:
+#   - the app's published port 8000 on the host, for the model (/v1);
+#   - its session folder, read-only. The default is the folder of a Smart Classroom started from
+#     this checkout (smart-classroom/Linux, project name "smart-classroom"). Set SC_SESSIONS_DIR to
+#     <STORAGE_DIR>/<project name> if Smart Classroom keeps its storage elsewhere.
+
+name: edu-agents
+
+services:
+  edu-agents:
+    build:
+      context: .
+      args:
+        # Forward the host proxy (if any) so npm and pip can fetch packages.
+        HTTP_PROXY: "${HTTP_PROXY:-${http_proxy:-}}"
+        HTTPS_PROXY: "${HTTPS_PROXY:-${https_proxy:-}}"
+        NO_PROXY: "${NO_PROXY:-${no_proxy:-}}"
+      # As in Smart Classroom's local build: some proxies drop downloads made over docker's
+      # bridge network during the build.
+      network: host
+    image: edu-agents:local
+    container_name: edu-agents
+    ports:
+      - "${EDU_AGENTS_PORT:-8100}:8100"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "${SC_SESSIONS_DIR:-../smart-classroom/Linux/storage/smart-classroom}:/sc-sessions:ro"
+      - edu-agents-data:/data
+    restart: unless-stopped
+
+volumes:
+  edu-agents-data:

@@ -12,12 +12,14 @@ edu-agents/
     runtime/             graph template + builder, node wrapper, runner, hooks interface
     tools/               ToolSpec, executor, built-in tools
     llm/                 provider interface, mock provider, Smart Classroom provider (sc_openai)
-    sources.py           where SC sessions come from: sc_http (SC's API), sc_local_dir (a folder, for tests)
+    sources.py           where SC sessions come from: sc_http (SC's API), sc_local_dir (SC's session folder)
     prompts/             core default prompts, e.g. item_writer for the shared content engine
   packs/homework/        #106 agent pack: manifest, schemas, prompts (zh-CN, en-US), hooks, exporters, tests
   types/core, types/sc   type packs: core.item, core.assessment, sc.session (+ transcript extractor)
   profiles/              example geo profiles; the live one is <data_root>/profile.yaml
-  config/               settings files: sc-app.yaml (started by the SC app), dev.yaml, dev-mock.yaml (mock LLM + fixtures)
+  config/                settings files: sc-app.yaml (started by the SC app), dev.yaml, dev-mock.yaml (mock LLM + fixtures),
+                         docker.yaml (the Linux container)
+  Dockerfile, compose.yaml  Linux: the service image (backend + built UI) and its compose project
   docs/schemas/          JSON Schemas of pack and type manifests, for editor completion (checked by a test)
   docs/openapi.json      generated OpenAPI document (checked by a test)
   requirements.txt       pinned runtime dependencies (pyproject.toml keeps the ranges)
