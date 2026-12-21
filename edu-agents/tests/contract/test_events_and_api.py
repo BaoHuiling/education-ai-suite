@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -120,6 +121,14 @@ def test_exports(dry: DryRun) -> None:
     assert re.search(r"课堂出处: \d\d:\d\d-\d\d:\d\d", text), text
     js = dry.api("POST", f"/artifacts/{art}/exports", json={"format": "json", "version": 1}).json()
     assert len(json.loads(dry.api("GET", f"/exports/{js['export_id']}/file").text)["items"]) == 4
+    dx = dry.api("POST", f"/artifacts/{art}/exports", json={"format": "docx"}).json()
+    assert dx["status"] == "done" and dx["mime"].endswith("wordprocessingml.document")
+    resp = dry.api("GET", f"/exports/{dx['export_id']}/file")
+    assert resp.headers["content-disposition"].rstrip('"').endswith(".docx")
+    import docx
+    paras = [p.text for p in docx.Document(io.BytesIO(resp.content)).paragraphs]
+    assert "参考答案" in paras and any(p.startswith("1. (") for p in paras), paras
+    assert any(re.fullmatch(r"课堂出处: \d\d:\d\d-\d\d:\d\d.*", p) for p in paras), paras
     bad = dry.api("POST", f"/artifacts/{art}/exports", json={"format": "pptx"})
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "unsupported_format"
 
