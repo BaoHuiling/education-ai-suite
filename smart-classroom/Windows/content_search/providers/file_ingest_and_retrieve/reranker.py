@@ -49,11 +49,11 @@ VISUAL_SIGMOID_K_IMAGE = 8.1          # image→image
 VISUAL_SIGMOID_CENTER_IMAGE = 0.52
 
 
-def _flatten_chroma_results(chroma_results: dict) -> list[dict]:
-    """Convert ChromaDB nested result format into a flat list of dicts."""
-    ids = chroma_results.get("ids", [[]])[0]
-    metas = chroma_results.get("metadatas", [[]])[0]
-    dists = chroma_results.get("distances", [[]])[0]
+def _flatten_results(results: dict) -> list[dict]:
+    """Convert the nested query result format into a flat list of dicts."""
+    ids = results.get("ids", [[]])[0]
+    metas = results.get("metadatas", [[]])[0]
+    dists = results.get("distances", [[]])[0]
     return [
         {"id": ids[i], "distance": dists[i], "meta": metas[i]}
         for i in range(len(ids))
@@ -65,12 +65,12 @@ class PostProcessor:
 
     def __init__(self, reranker_model: str, device: str = "CPU",
                  dedup_time_threshold: float = 5.0, overfetch_multiplier: int = 3,
-                 video_summary_id_map: dict = None, chroma_client=None,
+                 video_summary_id_map: dict = None, db_client=None,
                  document_collection_name: str = ""):
         self.dedup_time_threshold = dedup_time_threshold
         self.overfetch_multiplier = overfetch_multiplier
         self.video_summary_id_map = video_summary_id_map if video_summary_id_map is not None else {}
-        self.chroma_client = chroma_client
+        self.db_client = db_client
         self.document_collection_name = document_collection_name
 
         local_path = (models_root() or Path(os.getcwd()).parent / "models") / "openvino" / reranker_model
@@ -97,8 +97,8 @@ class PostProcessor:
         self, query: str, visual_results: dict, doc_results: dict, top_k: int,
     ) -> dict:
         """Full post-processing for text queries: dedup → attach summaries → rerank → scores → allocate slots → drop duplicate summaries → summary to video → format."""
-        visual_flat = _flatten_chroma_results(visual_results)
-        doc_flat = _flatten_chroma_results(doc_results)
+        visual_flat = _flatten_results(visual_results)
+        doc_flat = _flatten_results(doc_results)
         logger.debug("[PostProcessor] Text query: %r | visual candidates: %d | doc candidates: %d | top_k: %d",
                      query, len(visual_flat), len(doc_flat), top_k)
 
@@ -126,13 +126,13 @@ class PostProcessor:
         merged = self._remove_attached_summaries_from_final(merged)
         self._convert_summaries_to_video(merged)
         logger.debug("[PostProcessor] Final merged results: %d", len(merged))
-        return self._to_chroma_format(merged)
+        return self._to_nested_format(merged)
 
     def process_image_query_results(
         self, visual_results: dict, top_k: int,
     ) -> dict:
         """Post-processing for image queries: dedup only."""
-        visual_flat = _flatten_chroma_results(visual_results)
+        visual_flat = _flatten_results(visual_results)
         logger.debug("[PostProcessor] Image query | visual candidates: %d | top_k: %d",
                      len(visual_flat), top_k)
         deduped = self._dedup_video_frames(visual_flat)
@@ -144,7 +144,7 @@ class PostProcessor:
         for rank, item in enumerate(trimmed):
             item["rrf_score"] = 1.0 / (RRF_K + rank)
         self._compute_percentage_scores(trimmed, visual_sigmoid_k=VISUAL_SIGMOID_K_IMAGE, visual_sigmoid_center=VISUAL_SIGMOID_CENTER_IMAGE)
-        return self._to_chroma_format(trimmed)
+        return self._to_nested_format(trimmed)
 
 
     def _dedup_video_frames(self, results: list[dict]) -> list[dict]:
@@ -209,7 +209,7 @@ class PostProcessor:
         is closest to the video_pin_second and attaches its chunk_text.
         Non-video results are skipped.
         """
-        if not self.video_summary_id_map or not self.chroma_client:
+        if not self.video_summary_id_map or not self.db_client:
             return
 
         # Group video results by file_path to avoid redundant DB lookups
@@ -225,7 +225,7 @@ class PostProcessor:
             if not summary_ids:
                 continue
 
-            summaries = self.chroma_client.get(
+            summaries = self.db_client.get(
                 ids=summary_ids,
                 output_fields=["id", "meta"],
                 collection_name=self.document_collection_name,
@@ -480,8 +480,8 @@ class PostProcessor:
                 r["score"] = round(1.0 / (1.0 + math.exp(-visual_sigmoid_k * (similarity - visual_sigmoid_center))) * 100, 2)
 
     @staticmethod
-    def _to_chroma_format(results: list[dict]) -> dict:
-        """Convert flat result list back to ChromaDB nested format for backward compat.
+    def _to_nested_format(results: list[dict]) -> dict:
+        """Convert flat result list back to the nested query result format.
 
         Preserves RRF order from _allocate_slots — scores are absolute relevance
         per type and not comparable across types, so sorting by score would be wrong.

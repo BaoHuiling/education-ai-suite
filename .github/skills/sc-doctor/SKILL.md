@@ -60,7 +60,7 @@ $body | ConvertFrom-Json | ConvertTo-Json -Depth 5
 
 Look for any entry in `services` that is not `"healthy"`. The keys map onto the
 services `start_services.py` launches: `main_app`/`database` (the API itself),
-`chromadb` (9090), `file_ingest` (9990), `video_preprocess` (8001, only when
+`file_ingest` (9990, also hosts the embedded LanceDB vector database), `video_preprocess` (8001, only when
 video summarization is enabled), plus `vlm` (the warm model on 8000).
 
 ---
@@ -78,7 +78,7 @@ Test-Path "smartclassroom\Scripts\python.exe"
 
 # Key packages installed?
 & "smartclassroom\Scripts\pip.exe" list |
-    Select-String "fastapi|llama-index|uvicorn|chromadb|faiss"
+    Select-String "fastapi|llama-index|uvicorn|lancedb|faiss"
 ```
 
 If packages are missing, run the `sc-setup` skill to reinstall.

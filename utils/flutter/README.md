@@ -74,10 +74,10 @@ The Flutter app acts as a REST API client to the Content Search backend, which d
                           ▼
          ┌────────────────────────────────────────┐
          │   Content Search Backend (Port 9011)   │
-         │        (FastAPI + ChromaDB)            │
+         │        (FastAPI + LanceDB)             │
          ├────────────────────────────────────────┤
          │   • File upload & ingestion            │
-         │   • Vector indexing (ChromaDB)         │
+         │   • Vector indexing (LanceDB)          │
          │   • RAG Q&A orchestration              │
          │   • Task management                    │
          └─────────────┬──────────────────────────┘
@@ -240,7 +240,7 @@ The Flutter application uses a **dedicated configuration file** at `utils/flutte
 
 - **Content Search API** settings (host, port)
 - **VLM (Vision-Language Model)** connection to main backend
-- **ChromaDB** vector database settings
+- **LanceDB** vector database settings (embedded, data directory only)
 - **File storage** limits and paths
 - **Q&A parameters** (context size, token limits, retrieval thresholds)
 - **Document processing** (chunking, embedding models, reranker)

@@ -42,10 +42,10 @@ python .\start_services.py
 
 `start_services.py` will:
 
-1. Start ChromaDB
-2. Start Video Preprocess on port `8001`
-3. Start VLM on port `9900`
-4. Start the File Ingest & Retrieve server on port `9990`
+1. Start Video Preprocess on port `8001`
+2. Start VLM on port `9900`
+3. Start the File Ingest & Retrieve server on port `9990`, which also opens the
+   vector database (LanceDB, embedded; data in `./data/lance_data`)
 
 All settings (ports, credentials, paths) are read from `../config.yaml`.
 

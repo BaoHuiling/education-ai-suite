@@ -93,7 +93,7 @@ class SearchService:
                     return bool(data.get("ids_in_db"))
                 return False
             except Exception as e:
-                logger.error(f"Error checking chroma existence for {target_uri}: {str(e)}")
+                logger.error(f"Error checking index existence for {target_uri}: {str(e)}")
                 return False
 
     async def delete_file_index(self, file_path: str, bucket_name: str = None):
@@ -107,10 +107,10 @@ class SearchService:
                     timeout=20.0
                 )
                 response.raise_for_status()
-                logger.info(f"Successfully deleted chroma index for {target_uri}")
+                logger.info(f"Successfully deleted index for {target_uri}")
                 return response.json()
             except Exception as e:
-                logger.error(f"Error deleting chroma index for {target_uri}: {str(e)}")
+                logger.error(f"Error deleting index for {target_uri}: {str(e)}")
                 return {"error": str(e)}
 
     async def get_id_maps(self) -> dict:

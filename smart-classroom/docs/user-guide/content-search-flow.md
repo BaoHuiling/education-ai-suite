@@ -166,7 +166,7 @@ is unreachable or unhealthy, an error message appears indicating:
 
 - Backend unreachable - The Content Search API (port 9011) is not responding
 - Some services unavailable - One or more downstream services (File Ingest, Video Preprocess,
-  the VLM, or the ChromaDB vector database) have issues
+  or the VLM) have issues
 
 ![Health Check Error](./_assets/content-search-healthy-check.png)
 
@@ -177,10 +177,9 @@ Upload and search functionality is affected until all services are healthy.
 | Service | Port | Role |
 | :--- | :---: | :--- |
 | Content Search API | 9011 | Orchestrator and public API |
-| File Ingest & Retrieve | 9990 | Embedding, indexing, and retrieval |
+| File Ingest & Retrieve | 9990 | Embedding, indexing, and retrieval; hosts the embedded LanceDB vector database |
 | Video Preprocess | 8001 | Video chunking and VLM summarization |
 | Smart Classroom backend | 8000 | VLM inference (shared with the main app) |
-| ChromaDB | 9090 | Vector database |
 
 ## Learn More
 

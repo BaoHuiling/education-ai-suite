@@ -2252,6 +2252,10 @@ if (-not (Test-Path $venvBackend)) {
         Write-Host "Failed to upgrade Backend dependencies" -ForegroundColor Red
         exit 1
     }
+    # pip install never removes what requirements.txt dropped; an upgraded venv
+    # would keep it and a vulnerability scan would still find it.
+    # chromadb: replaced by LanceDB (unfixed CVEs).
+    & "$venvBackend\Scripts\python.exe" -m pip uninstall -y chromadb --no-input
     Write-Host "[OK] Backend dependencies upgraded" -ForegroundColor Green
 } else {
     Write-Host "[OK] Backend venv already exists" -ForegroundColor Green

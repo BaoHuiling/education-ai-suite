@@ -437,7 +437,7 @@ async function ensureVenv(emit, { dir, interpreter, cwd }) {
   await stream(emit, interpreter, ['-m', 'venv', dir], { cwd });
 }
 
-async function installRequirements(emit, { dir, requirements, cwd, upgrade = false }) {
+async function installRequirements(emit, { dir, requirements, cwd, upgrade = false, obsolete = [] }) {
   const python = paths.venvPython(dir);
   if (!fs.existsSync(python)) throw new Error('Create the environment first.');
   emit('Upgrading pip…');
@@ -445,13 +445,23 @@ async function installRequirements(emit, { dir, requirements, cwd, upgrade = fal
   emit(`Installing ${path.basename(requirements)}${upgrade ? ' (upgrading)' : ''} — this takes a while…`);
   const args = ['-m', 'pip', 'install', ...(upgrade ? ['--upgrade'] : []), '-r', requirements, '--no-input'];
   await stream(emit, python, args, { cwd });
+  // pip install never removes what requirements.txt dropped. An upgraded
+  // environment would keep it, and a vulnerability scan would still find it.
+  if (upgrade && obsolete.length) {
+    emit(`Removing packages no longer used: ${obsolete.join(', ')}`);
+    await stream(emit, python, ['-m', 'pip', 'uninstall', '-y', ...obsolete], { cwd });
+  }
 }
+
+// Packages earlier releases installed into the backend environment and this
+// one no longer uses. chromadb: replaced by LanceDB (unfixed CVEs).
+const OBSOLETE_BACKEND_PACKAGES = ['chromadb'];
 
 /**
  * Create / Upgrade / Recreate for one virtual environment. Every option is a
  * zero-arg function because SMART_CLASSROOM_HOME can change at runtime.
  */
-function venvActions({ dir, requirements, cwd, interpreter }) {
+function venvActions({ dir, requirements, cwd, interpreter, obsolete = [] }) {
   const target = async () => ({ dir: dir(), requirements: requirements(), cwd: cwd(), interpreter: await interpreter() });
 
   return [
@@ -473,7 +483,7 @@ function venvActions({ dir, requirements, cwd, interpreter }) {
       requiresBackendStopped: true,
       visible: () => fs.existsSync(paths.venvPython(dir())),
       async run(emit) {
-        await installRequirements(emit, { ...(await target()), upgrade: true });
+        await installRequirements(emit, { ...(await target()), upgrade: true, obsolete });
       },
     },
     {
@@ -866,6 +876,7 @@ const STEPS = [
       dir: () => paths.venvDir(),
       requirements: () => paths.requirementsFile(),
       cwd: () => paths.home(),
+      obsolete: OBSOLETE_BACKEND_PACKAGES,
       interpreter: async () => {
         const found = await findPython();
         if (!found) throw new Error(`No Python interpreter found; install Python ${PYTHON_VERSION} first.`);

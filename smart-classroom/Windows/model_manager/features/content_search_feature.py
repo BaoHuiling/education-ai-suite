@@ -1,5 +1,4 @@
 import logging
-import socket
 import subprocess
 import sys
 import threading
@@ -77,29 +76,21 @@ class ContentSearchFeature:
 
     def _health_gate(self, timeout: int = 300, interval: float = 3.0) -> None:
         cs = config.content_search
-        chroma_host = getattr(cs.chromadb, "host", "127.0.0.1")
-        chroma_port = int(getattr(cs.chromadb, "port", 9090))
         ingest_host = getattr(cs.file_ingest, "host_addr", "127.0.0.1")
         ingest_port = int(getattr(cs.file_ingest, "port", 9990))
         ingest_url = f"http://{ingest_host}:{ingest_port}/v1/dataprep/health"
 
         logger.info(
-            "ContentSearchFeature health-gate: waiting for ChromaDB (%s:%s) "
-            "and file-ingest (%s) up to %ss...",
-            chroma_host, chroma_port, ingest_url, timeout,
+            "ContentSearchFeature health-gate: waiting for file-ingest (%s) "
+            "up to %ss...",
+            ingest_url, timeout,
         )
 
         started = time.monotonic()
         deadline = started + timeout
-        chroma_ok = False
-        ingest_ok = False
         next_progress = started + 60
         while time.monotonic() < deadline:
-            if not chroma_ok:
-                chroma_ok = _tcp_up(chroma_host, chroma_port)
-            if not ingest_ok:
-                ingest_ok = _http_up(ingest_url)
-            if chroma_ok and ingest_ok:
+            if _http_up(ingest_url):
                 logger.info(
                     "ContentSearchFeature health-gate passed after %.0fs.",
                     time.monotonic() - started,
@@ -111,26 +102,18 @@ class ContentSearchFeature:
             if time.monotonic() >= next_progress:
                 logger.info(
                     "ContentSearchFeature health-gate still waiting after %.0fs "
-                    "(chromadb=%s, ingest=%s).",
-                    time.monotonic() - started, chroma_ok, ingest_ok,
+                    "for file-ingest.",
+                    time.monotonic() - started,
                 )
                 next_progress += 60
             time.sleep(interval)
 
         logger.warning(
-            "ContentSearchFeature health-gate timed out after %ss (chromadb=%s, "
-            "ingest=%s). This is observational only - the services keep starting "
+            "ContentSearchFeature health-gate timed out after %ss waiting for "
+            "file-ingest. This is observational only - the services keep starting "
             "and may still come up; check content_search/logs/.",
-            timeout, chroma_ok, ingest_ok,
+            timeout,
         )
-
-
-def _tcp_up(host: str, port: int) -> bool:
-    try:
-        with socket.create_connection((host, port), timeout=5):
-            return True
-    except OSError:
-        return False
 
 
 # Explicitly bypass any system/corporate proxy for localhost calls, as the rest

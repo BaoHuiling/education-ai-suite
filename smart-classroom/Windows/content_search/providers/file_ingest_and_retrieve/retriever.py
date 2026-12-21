@@ -8,7 +8,7 @@ from PIL import Image
 import base64
 import io
 
-from providers.chromadb_wrapper.chroma_client import ChromaClientWrapper
+from providers.lancedb_wrapper.lance_client import LanceClientWrapper
 from providers.file_ingest_and_retrieve.models import (
     get_visual_embedding_model,
     get_document_embedding_model,
@@ -16,9 +16,9 @@ from providers.file_ingest_and_retrieve.models import (
 
 logger = logging.getLogger(__name__)
 
-class ChromaRetriever:
+class Retriever:
     def __init__(self, collection_name="default", visual_embedding_model=None, document_embedding_model=None, video_summary_id_map=None):
-        self.client = ChromaClientWrapper()
+        self.client = LanceClientWrapper()
 
         self.visual_collection_name = collection_name
         self.client.load_collection(self.visual_collection_name)
@@ -42,7 +42,7 @@ class ChromaRetriever:
             dedup_time_threshold=dedup_time_threshold,
             overfetch_multiplier=overfetch_multiplier,
             video_summary_id_map=video_summary_id_map if video_summary_id_map is not None else {},
-            chroma_client=self.client,
+            db_client=self.client,
             document_collection_name=self.document_collection_name,
         )
         self._overfetch_multiplier = overfetch_multiplier
@@ -64,52 +64,15 @@ class ChromaRetriever:
         embedding = self.visual_embedding_model.handler.encode_image(img)
         return embedding.tolist()
 
-    def _build_where_clause(self, filters: dict, list_filter_mode: str = "or") -> dict:
-        """Build a ChromaDB where clause from a filters dict.
-
-        Different keys are always combined with $and regardless of list_filter_mode.
-        list_filter_mode only controls the logic *within* a single list-valued field:
-            "or"  (Option B): field must contain AT LEAST ONE of the filter values ($or).
-            "and" (Option A): field must contain ALL of the filter values ($and).
-
-        Example: {"course": "CS101", "tags": ["tag1", "tag2"]} with mode="or" →
-            $and: [ {course: CS101}, $or: [{tags $contains "tag1"}, {tags $contains "tag2"}] ]
-        """
-        conditions = []
-        for key, value in filters.items():
-            if key == "timestamp_start":
-                conditions.append({"timestamp": {"$gte": value}})
-            elif key == "timestamp_end":
-                conditions.append({"timestamp": {"$lte": value}})
-            elif isinstance(value, list):
-                # Array metadata fields (e.g. tags) use $contains; scalar fields use $eq
-                _ARRAY_FIELDS = {"tags"}
-                if key in _ARRAY_FIELDS:
-                    exprs = [{key: {"$contains": v}} for v in value]
-                else:
-                    exprs = [{key: v} for v in value]
-                if len(exprs) == 1:
-                    conditions.extend(exprs)
-                elif list_filter_mode == "and":
-                    conditions.append({"$and": exprs})
-                else:
-                    conditions.append({"$or": exprs})
-            else:
-                conditions.append({key: value})
-
-        if not conditions:
-            return {}
-        if len(conditions) == 1:
-            return conditions[0]
-        return {"$and": conditions}
-
     def search(self, query=None, image_base64=None, filters=None, top_k=5, list_filter_mode="or"):
         """Search the index.
 
         Args:
+            filters: the search API's `filter` object, turned into SQL by the
+                vector store (LanceClientWrapper.query). Different keys are ANDed.
             list_filter_mode: How list-valued filter fields are matched.
-                "or"  (Option B) — field must contain at least one of the filter values.
-                "and" (Option A) — field must contain all of the filter values.
+                "or"  (Option B) — field must match at least one of the filter values.
+                "and" (Option A) — field must match all of the filter values.
         """
         if not query and not image_base64:
             raise ValueError("Either 'query' or 'image_base64' must be provided.")
@@ -125,8 +88,6 @@ class ChromaRetriever:
         if visual_embedding is None:
             raise Exception("Failed to get visual embedding for the input.")
 
-        where = self._build_where_clause(filters, list_filter_mode) if filters else None
-
         # Over-fetch when post-processor is active to compensate for dedup reduction
         fetch_k = top_k * self._overfetch_multiplier
 
@@ -134,8 +95,9 @@ class ChromaRetriever:
         results = self.client.query(
             collection_name=self.visual_collection_name,
             query_embeddings=visual_embedding,
-            where=where,
+            filters=filters,
             n_results=fetch_k,
+            list_filter_mode=list_filter_mode,
         )
 
         # If text query, also search document collection and combine results
@@ -143,8 +105,9 @@ class ChromaRetriever:
             doc_results = self.client.query(
                 collection_name=self.document_collection_name,
                 query_embeddings=[document_embedding],
-                where=where,
+                filters=filters,
                 n_results=fetch_k,
+                list_filter_mode=list_filter_mode,
             )
             results = self.post_processor.process_text_query_results(
                 query, results, doc_results, top_k,

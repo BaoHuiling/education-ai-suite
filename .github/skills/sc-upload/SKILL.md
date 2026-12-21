@@ -118,7 +118,7 @@ $body | ConvertTo-Json -Depth 5
 
 The cleanup endpoint deletes:
 - Entire run directory: `runs/{run_id}/` (raw files, derived files, OCR outputs)
-- ChromaDB vector index entries
+- Vector index entries
 - FileAsset database record
 - AITask database record
 
@@ -162,7 +162,7 @@ Write-Host "Final status: $($task.status)"
 ```
 
 - **`COMPLETED`** → file is indexed and ready for Q&A. Note the `file_key` for deletion later. If the file is a PDF and OCR is enabled, the result will include `ocr_text_key`. If video summarization was requested, result includes `video_summary` and `video_summary_status`.
-- **`FAILED`** → ingestion error. Read `task.result.error` for the reason; check backend logs with `sc-doctor`. Failed tasks trigger automatic cleanup of FileAsset, physical file, and ChromaDB entries.
+- **`FAILED`** → ingestion error. Read `task.result.error` for the reason; check backend logs with `sc-doctor`. Failed tasks trigger automatic cleanup of FileAsset, physical file, and vector index entries.
 - **Timeout (10 min)** → the backend is overloaded or stalled. Check `sc-doctor`.
 
 ---
@@ -216,7 +216,7 @@ PDF and video files (PDF, MP4, AVI, MOV, MKV) undergo integrity validation:
 When indexing fails, the backend automatically cleans up:
 - FileAsset database record
 - Physical file in storage
-- ChromaDB vector index entries
+- Vector index entries
 
 This prevents orphaned data and allows re-upload with the same file.
 

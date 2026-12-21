@@ -195,10 +195,8 @@ content_search:
   video_summarization_enabled: true
   ocr_enabled: true # extract text from images inside uploaded documents
 
-  chromadb:
-    host: "127.0.0.1"
-    port: 9090
-    data_dir: './data/chroma_data'
+  vector_db:   # embedded LanceDB, opened by the file-ingest service (no port)
+    data_dir: './data/lance_data'
 
   storage:
     data_dir: './data/local_storage'
@@ -244,7 +242,7 @@ content_search:
       overfetch_multiplier: 3    # retrieve top_k * N candidates from DB before post-processing
 
   qa:
-    max_context: 5          # number of top chunks retrieved from ChromaDB to use as RAG context
+    max_context: 5          # number of top chunks retrieved from the vector DB to use as RAG context
     max_tokens: 1024        # maximum tokens the VLM can generate for an answer (prevents mid-sentence cutoff)
     max_history_turns: 3    # number of prior conversation turns (user+assistant pairs) sent to the VLM
     context_window: 16384   # token budget for dynamic context selection;

@@ -145,12 +145,12 @@ test("a service's download goes on its snapshot, not into its log", () => {
 
 test('a download ends with the service that runs it, and with its owner', () => {
   const { logs, manager, downloadOf } = services();
-  logs.write('backend', `${line()}\n[layout_detection] ${line()}\n[chromadb] ${line()}\n`);
-  assert.ok(downloadOf('backend') && downloadOf('layout-detection') && downloadOf('chroma'));
+  logs.write('backend', `${line()}\n[layout_detection] ${line()}\n[ingest] ${line()}\n`);
+  assert.ok(downloadOf('backend') && downloadOf('layout-detection') && downloadOf('file-ingest'));
 
-  // chroma runs under content-search, which runs under the backend.
+  // file-ingest runs under content-search, which runs under the backend.
   manager.clearDownloads('content-search');
-  assert.equal(downloadOf('chroma'), null);
+  assert.equal(downloadOf('file-ingest'), null);
   assert.ok(downloadOf('backend'));
 
   manager.clearDownloads('backend');

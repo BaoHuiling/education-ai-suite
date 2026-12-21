@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
-DEFAULT_PORT = 9095  # metrics-manager's 9090 is taken by ChromaDB on Windows
+DEFAULT_PORT = 9095
 
 
 def _env(name: str, default: str) -> str:

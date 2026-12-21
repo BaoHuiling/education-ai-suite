@@ -48,7 +48,7 @@ speechbrain>=1.0.4
 pyannote.audio==4.0.4
 
 # Vector search
-chromadb==1.5.5
+lancedb==0.42.1
 
 # Content search: RAG / multimodal embedding
 llama-index==0.14.23

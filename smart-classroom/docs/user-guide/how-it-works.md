@@ -105,7 +105,7 @@ The Content Search pipeline provides multimodal ingestion, semantic indexing, an
 - **Document**: Full-text extraction via `unstructured` with image OCR via PaddleOCR service. Text is split using semantic chunking (embedding-based boundary detection) or fixed-size chunking, then embedded with **BGE** (bge-small-en-v1.5).
 - **Image**: Embedded directly via **CLIP** (xlm-roberta-base-ViT-B-32) for visual similarity search.
 
-All embeddings are stored in **ChromaDB** across two collections: a **visual collection** (CLIP embeddings for images/video frames) and a **textual collection** (BGE embeddings for document chunks/video summaries).
+All embeddings are stored in **LanceDB**, an embedded vector database opened by the File Ingest service, across two collections: a **visual collection** (CLIP embeddings for images/video frames) and a **textual collection** (BGE embeddings for document chunks/video summaries).
 
 ### Retrieval and Search
 
@@ -122,10 +122,9 @@ The Q&A endpoint retrieves top-k relevant chunks, assembles them as context with
 | Service | Port | Role |
 | :--- | :---: | :--- |
 | Content Search API | 9011 | Orchestrator and public API |
-| File Ingest & Retrieve | 9990 | Embedding, indexing, and retrieval |
+| File Ingest & Retrieve | 9990 | Embedding, indexing, and retrieval; hosts the embedded LanceDB vector database |
 | Video Preprocess | 8001 | Video chunking and VLM summarization |
 | Smart Classroom backend | 8000 | Vision-language model inference (shared with the main app) |
-| ChromaDB | 9090 | Vector database |
 
 For API details, see the [Content Search Dev Guide](../dev-guide/content-search/Content_search_API.md).
 

@@ -505,18 +505,18 @@ async def delete_file_by_hash(
 
     # If OCR was done, the index is under the .ocr.txt path
     index_path = ocr_text_key or f_path
-    logger.info(f"Deleting indices from ChromaDB: {index_path}")
+    logger.info(f"Deleting indices from the vector DB: {index_path}")
     try:
-        chroma_exists = await search_service.check_file_exists(index_path, bucket_name=f_bucket)
-        if chroma_exists:
+        index_exists = await search_service.check_file_exists(index_path, bucket_name=f_bucket)
+        if index_exists:
             await search_service.delete_file_index(index_path, bucket_name=f_bucket)
             deletion_results["index_deleted"] = True
-            logger.info(f"Deleted index from ChromaDB: {index_path}")
+            logger.info(f"Deleted index from the vector DB: {index_path}")
         else:
-            logger.warning(f"Index not found in ChromaDB: {index_path}")
+            logger.warning(f"Index not found in the vector DB: {index_path}")
             deletion_results["index_deleted"] = True
     except Exception as e:
-        error_msg = f"Failed to delete from ChromaDB: {str(e)}"
+        error_msg = f"Failed to delete from the vector DB: {str(e)}"
         deletion_results["errors"].append(error_msg)
         logger.error(error_msg)
         if not force:
