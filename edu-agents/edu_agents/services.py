@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
-"""Wires the backend together: settings, geo profile, store, packs, providers, runner."""
+"""Wires the backend together: settings, geo profile, store, retrieval, packs, providers, imports, runner."""
 
 from __future__ import annotations
 
 import logging
 import sqlite3
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +15,11 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 
 from .config import GeoProfile, Settings, load_profile
 from .db import Database
+from .imports import ImportLog, UploadImporter
 from .llm import LLMProvider, make_provider
 from .missions import EventLog, MissionRepo
 from .packs import Pack, PackRegistry
+from .retrieval import ContentSearch, Retrieval
 from .runtime.graph import build_graph
 from .sources import ScHttp, ScLocalDir, SessionImporter, SessionSource
 from .store import SqliteMaterialStore
@@ -43,6 +46,8 @@ class Services:
                          and p not in self.types.errors]
         self.notices += [f"type pack {p}: {e}" for p, e in self.types.errors.items()]
         self.store = SqliteMaterialStore(self.db, root / "blobs", self.types, set(profile.privacy.pii_types_allowed))
+        semantic = ContentSearch(settings.content_search_url) if settings.content_search_url else None
+        self.retrieval = Retrieval(self.db, self.store, self.types, semantic)
         self.tools = builtin_tools()
         locale_roots = []
         for lp in reversed(profile.locale_packs):        # a later pack wins
@@ -63,7 +68,11 @@ class Services:
             url = s.sc_url or settings.sc_url
             sources.append(ScHttp(s.name, url, timeout_s=s.timeout_s) if s.kind == "sc_http"
                            else ScLocalDir(s.name, Path(s.root or ""), url))
-        self.importer = SessionImporter(sources, self.store, self.types, self.db)
+        self.imports = ImportLog(self.db)
+        self.imports.interrupted()
+        self.importer = SessionImporter(sources, self.store, self.types, self.imports, self.retrieval)
+        self._import_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="import")
+        self.uploads = UploadImporter(self.store, self.types, self.retrieval, self.imports, self._import_jobs)
         self._ckpt_conn = sqlite3.connect(str(root / "db" / "checkpoints.sqlite"), check_same_thread=False)
         self.saver = SqliteSaver(self._ckpt_conn)
         self._graphs: dict[str, Any] = {}
@@ -110,17 +119,20 @@ class Services:
             "providers": {n: {"status": "ok" if p.health() is None else "unavailable", "reason": p.health(),
                               "capabilities": p.capabilities().public()} for n, p in self.providers.items()},
             "session_sources": {n: _source_health(s) for n, s in self.importer.sources.items()},
-            "retrieval": {"semantic": "not_configured", "keyword": "session_search_only"},
+            "retrieval": self.retrieval.health(),
             "agents": {pid: ("ok" if self.availability(p) is None else "unavailable")
                        for pid, p in self.packs.packs.items()},
             "runner": {"slots": self.settings.runner_slots},
         }
 
     def start(self) -> None:
+        self.retrieval.start()
         self.runner.start()
 
     def close(self) -> None:
         self.runner.stop()
+        self._import_jobs.shutdown(wait=True, cancel_futures=True)
+        self.retrieval.stop()
         self._ckpt_conn.close()
         self.db.close()
 

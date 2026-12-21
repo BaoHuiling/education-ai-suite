@@ -9,6 +9,7 @@ import json
 import re
 import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
 
 import jsonschema
@@ -16,13 +17,14 @@ from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__
 from .errors import ApiError, ImportFailed, NotFound
+from .imports import MAX_UPLOAD_BYTES, Upload
 from .missions import TERMINAL
-from .models import MaterialRef
+from .models import MaterialRef, NewFile
 from .runtime.graph import KIND, LABELS
 from .runtime.types import MissionRequest
 from .services import Services
@@ -414,16 +416,52 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
 
     @r.get("/imports/{import_id}")
     def get_import(import_id: str) -> dict[str, Any]:
-        row = services.db.one("SELECT * FROM imports WHERE id=?", (import_id,))
-        if row is None:
+        rec = services.imports.get(import_id)
+        if rec is None:
             raise NotFound("import", {"import_id": import_id})
-        return {**dict(row), "steps": loads(row["steps"], [])}
+        return rec
+
+    @r.post("/materials", status_code=202, openapi_extra=UPLOAD_OPENAPI)
+    async def upload_material(request: Request) -> dict[str, Any]:
+        """Upload a material: multipart with ``type`` and one file part per file role (the part's name is
+        the role), plus optional ``title``, ``fields`` and ``scope`` (JSON). On this machine, without
+        an auth token, JSON ``{type, files: {role: path}, ...}`` makes the backend read the files itself.
+        Returns the import ID at once; extraction, registration and indexing follow (``GET /imports/{id}``)."""
+        ctype = request.headers.get("content-type", "")
+        if ctype.startswith("multipart/form-data"):
+            form = await request.form()
+            try:
+                up = await _form_upload(form)
+            finally:
+                await form.close()
+        elif ctype.startswith("application/json"):
+            host = request.client.host if request.client else ""
+            if services.settings.auth_token is not None or host not in LOOPBACK:
+                raise ApiError(403, "local_only", "uploading by file path is only for a client on this machine")
+            try:
+                body = PathUploadBody.model_validate(await request.json())
+            except (ValueError, ValidationError) as exc:
+                raise ApiError(400, "invalid_request", "expected {type, files: {role: path}, title?, fields?, scope?}",
+                               {"error": str(exc)[:300]}) from exc
+            up = await run_in_threadpool(_path_upload, body)
+        else:
+            raise ApiError(415, "unsupported_media_type", "send multipart/form-data, or JSON with file paths")
+        iid = await run_in_threadpool(services.uploads.submit, up)
+        return {"import_id": iid, "status": "running"}
 
     @r.get("/materials")
     def list_materials(type: str | None = None, q: str | None = None, cursor: str | None = None,
                        limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
-        page = services.store.query(type, q=q, cursor=cursor, limit=limit)
-        return {"items": [m.model_dump(mode="json") for m in page.items], "next_cursor": page.next_cursor}
+        """Newest first. With ``q``: materials whose title or text matches, title matches first, then by
+        keyword rank; one page only (``next_cursor`` is null)."""
+        if not q:
+            page = services.store.query(type, cursor=cursor, limit=limit)
+            return {"items": [m.model_dump(mode="json") for m in page.items], "next_cursor": page.next_cursor}
+        found = {m.id: m for m in services.store.query(type, q=q, limit=limit).items}
+        for mid in services.retrieval.match_materials(q, type=type, limit=limit):
+            if mid not in found and len(found) < limit:
+                found[mid] = services.store.get(mid)
+        return {"items": [m.model_dump(mode="json") for m in found.values()], "next_cursor": None}
 
     @r.get("/materials/{material_id}")
     def get_material(material_id: str) -> dict[str, Any]:
@@ -436,6 +474,7 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
     @r.delete("/materials/{material_id}", status_code=204, response_model=None)
     def delete_material(material_id: str) -> Response:
         services.store.delete(material_id)
+        services.retrieval.remove(material_id)
         return Response(status_code=204)
 
     @r.get("/blobs/{sha}", response_model=None)
@@ -501,6 +540,76 @@ def _check_inputs(services: Services, manifest: Any, inputs: dict[str, Any]) -> 
                 raise ApiError(400, "invalid_inputs", "an input material was not found", {"slot": name}) from exc
             if m.type != slot.type:
                 raise ApiError(400, "invalid_inputs", f"input {name} expects type {slot.type}", {"slot": name})
+
+
+class PathUploadBody(BaseModel):
+    """``POST /materials`` from a client on this machine: the backend reads the files."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: str
+    files: dict[str, str] = Field(default_factory=dict, max_length=20)     # role -> absolute path
+    title: str | None = Field(default=None, max_length=200)
+    fields: dict[str, Any] = Field(default_factory=dict)
+    scope: dict[str, Any] = Field(default_factory=dict)
+
+
+LOOPBACK = ("127.0.0.1", "::1", "localhost", "testclient")   # testclient: FastAPI's TestClient
+UPLOAD_OPENAPI: dict[str, Any] = {"requestBody": {"required": True, "content": {
+    "multipart/form-data": {"schema": {
+        "type": "object", "required": ["type"],
+        "properties": {
+            "type": {"type": "string", "description": "material type, e.g. core.item"},
+            "title": {"type": "string"},
+            "fields": {"type": "string", "description": "JSON object: the type's fields"},
+            "scope": {"type": "string", "description": "JSON object: extra scope keys, e.g. class"},
+        },
+        "additionalProperties": {"type": "string", "format": "binary",
+                                 "description": "one file part per file role; the part name is the role"},
+    }},
+    "application/json": {"schema": PathUploadBody.model_json_schema()},
+}}}
+
+
+def _json_part(form: Any, name: str) -> dict[str, Any]:
+    raw = form.get(name)
+    if raw is None or raw == "":
+        return {}
+    try:
+        value = json.loads(str(raw))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", f"{name} must be a JSON object") from exc
+    if not isinstance(value, dict):
+        raise ApiError(400, "invalid_request", f"{name} must be a JSON object")
+    return value
+
+
+async def _form_upload(form: Any) -> Upload:
+    mtype = form.get("type")
+    if not isinstance(mtype, str) or not mtype:
+        raise ApiError(400, "invalid_request", "type is required")
+    title = form.get("title")
+    files = []
+    for role, part in form.multi_items():
+        if isinstance(part, str):
+            if role not in ("type", "title", "fields", "scope"):
+                raise ApiError(400, "invalid_request", f"unknown form field {role}")
+            continue
+        data = await part.read(MAX_UPLOAD_BYTES + 1)
+        files.append(NewFile(role=role, name=part.filename or role, mime=part.content_type or "", data=data))
+    return Upload(type=mtype, files=files, fields=_json_part(form, "fields"), scope=_json_part(form, "scope"),
+                  title=title if isinstance(title, str) and title else None)
+
+
+def _path_upload(body: PathUploadBody) -> Upload:
+    files = []
+    for role, raw in body.files.items():
+        path = Path(raw)
+        if not path.is_absolute() or not path.is_file():
+            raise ApiError(400, "invalid_files", f"{role}: not a file: {raw}", {"role": role})
+        if path.stat().st_size > MAX_UPLOAD_BYTES:
+            raise ApiError(413, "file_too_large", f"{role} is larger than {MAX_UPLOAD_BYTES >> 20} MB", {"role": role})
+        files.append(NewFile(role=role, name=path.name, mime="", data=path.read_bytes()))
+    return Upload(type=body.type, files=files, fields=body.fields, scope=body.scope, title=body.title)
 
 
 def _safe_name(title: str) -> str:

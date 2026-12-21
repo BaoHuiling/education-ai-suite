@@ -85,9 +85,11 @@ class MaterialType:
     def id(self) -> str:
         return self.manifest.id
 
-    def validate_fields(self, fields: dict[str, Any]) -> list[str]:
+    def validate_fields(self, fields: dict[str, Any], *, partial: bool = False) -> list[str]:
+        """Schema problems; ``partial``: missing required fields are not problems (the extractor may add them)."""
         validator = jsonschema.Draft202012Validator(self.fields_schema)
-        return [f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}" for e in validator.iter_errors(fields)]
+        return [f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}" for e in validator.iter_errors(fields)
+                if not (partial and e.validator == "required" and not e.absolute_path)]
 
     def public(self) -> dict[str, Any]:
         m = self.manifest

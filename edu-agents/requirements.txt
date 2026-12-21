@@ -45,6 +45,7 @@ packaging==26.4
 pydantic==2.14.4
 pydantic_core==2.50.5
 python-docx==1.2.0
+python-multipart==0.0.37
 PyYAML==6.0.4
 referencing==0.37.0
 requests==2.34.2

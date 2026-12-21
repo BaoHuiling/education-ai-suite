@@ -68,7 +68,7 @@ Open `http://<this machine>:8100/` in a browser, on this machine or another one 
 The container:
 
 - reads SC's classes from SC's session folder, read-only: `../smart-classroom/Linux/storage/smart-classroom`. If SC keeps its storage somewhere else (SC's `STORAGE_DIR`), set `SC_SESSIONS_DIR=<that folder>/smart-classroom` before `docker compose up`;
-- uses SC's model through the port SC publishes on this machine, 8000;
+- uses SC's model, and SC's content search for searching materials, through the port SC publishes on this machine, 8000;
 - keeps its data in the Docker volume `edu-agents_edu-agents-data`.
 
 `EDU_AGENTS_PORT` changes the port of the page (default 8100). Behind a proxy, the build uses `http_proxy` and `https_proxy` from your shell, as SC's own build does. To stop: `docker compose down`; `docker compose down -v` also deletes edu-agents' data.
@@ -86,7 +86,7 @@ The container:
    - ask for changes to some questions, with your comments;
    - have it write everything again, or change direction with a comment;
    - reject it.
-7. Export the approved homework as Markdown or JSON.
+7. Export the approved homework as Markdown, Word (docx) or JSON.
 
 The home page lists every mission waiting for your review. The window can switch between Chinese and English. The step descriptions on the mission page are in English in both.
 
@@ -113,16 +113,26 @@ sc_url: http://10.0.0.5:8000
 
 Reading classes needs a Smart Classroom newer than 2026.3.0, which serves timestamped transcripts; with 2026.3.0 every class is marked "No timestamped transcript".
 
+**Searching materials.** edu-agents keeps a keyword index of the text of every class and file it holds. For search by meaning as well, it uses Smart Classroom's content search, the service SC starts when its content search feature is on:
+
+```yaml
+content_search_url: http://127.0.0.1:9011
+```
+
+`config/sc-app.yaml` and `config/dev.yaml` have this line; `config/docker.yaml` uses SC's app, which passes the requests on. Without the line, or while SC's content search is not running, search is by keyword only and catches up by itself when the service comes back. `GET /api/v1/health` shows the state under `retrieval`.
+
 ## Your data
 
 edu-agents copies each class it uses from Smart Classroom into its data folder, together with the drafts, every version the teacher saw or edited, and the exports. The folder holds:
 
-- `db/`: the missions, drafts and their history;
+- `db/`: the missions, drafts and their history, and the keyword search index;
 - `blobs/`: the copied class files;
 - `exports/`: exported files;
 - `profile.yaml`: regional settings, such as which agents are enabled.
 
 The step log on the mission page shows IDs, counts and reasons, never words from the class or text the model wrote.
+
+With content search configured, the text of each class, uploaded file and approved draft is also stored in SC's content search, on the same machine, under its own name (`edu-agents`). Deleting a material in edu-agents deletes it there too. Only the latest version of a material is kept there.
 
 ## When something goes wrong
 
@@ -146,6 +156,18 @@ curl -N http://127.0.0.1:8100/api/v1/missions/<mission id>/events
 ```
 
 When the draft is ready, the mission waits for review. Answer with `POST /api/v1/missions/<mission id>/resume` and one of the actions `approve` (with `artifact_version`), `edit`, `revise`, `regenerate`, `redirect` or `reject`.
+
+To add a material, such as a question for the item bank or a class transcript from elsewhere, upload it. Each file goes in a part named after its file role (`GET /api/v1/types` lists the types, their fields and file roles). The upload returns an import ID at once; `GET /api/v1/imports/<import id>` shows when it is stored and indexed:
+
+```bash
+curl -F type=core.item -F 'fields={"stem": "Why do leaves look green?", "type": "short_answer", "answer": "Chlorophyll reflects green light.", "status": "approved"}' \
+  http://127.0.0.1:8100/api/v1/materials
+curl -F type=sc.session -F 'fields={"sc_session_id": "biology-0312"}' -F transcript_ts=@transcription_ts.txt \
+  http://127.0.0.1:8100/api/v1/materials
+curl "http://127.0.0.1:8100/api/v1/materials?q=leaves"
+```
+
+A program on the same machine can instead send JSON with file paths, `{"type": "...", "files": {"<role>": "C:\\...\\file.txt"}}`, and the service reads the files itself; this is refused from other machines and when an auth token is set.
 
 ## More
 

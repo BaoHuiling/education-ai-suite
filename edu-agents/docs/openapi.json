@@ -721,6 +721,7 @@
     },
     "/api/v1/materials": {
       "get": {
+        "description": "Newest first. With ``q``: materials whose title or text matches, title matches first, then by\nkeyword rank; one page only (``next_cursor`` is null).",
         "operationId": "list_materials_api_v1_materials_get",
         "parameters": [
           {
@@ -825,6 +826,135 @@
           }
         },
         "summary": "List Materials"
+      },
+      "post": {
+        "description": "Upload a material: multipart with ``type`` and one file part per file role (the part's name is\nthe role), plus optional ``title``, ``fields`` and ``scope`` (JSON). On this machine, without\nan auth token, JSON ``{type, files: {role: path}, ...}`` makes the backend read the files itself.\nReturns the import ID at once; extraction, registration and indexing follow (``GET /imports/{id}``).",
+        "operationId": "upload_material_api_v1_materials_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "``POST /materials`` from a client on this machine: the backend reads the files.",
+                "properties": {
+                  "fields": {
+                    "additionalProperties": true,
+                    "title": "Fields",
+                    "type": "object"
+                  },
+                  "files": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "maxProperties": 20,
+                    "title": "Files",
+                    "type": "object"
+                  },
+                  "scope": {
+                    "additionalProperties": true,
+                    "title": "Scope",
+                    "type": "object"
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "maxLength": 200,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Title"
+                  },
+                  "type": {
+                    "title": "Type",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "title": "PathUploadBody",
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": {
+                  "description": "one file part per file role; the part name is the role",
+                  "format": "binary",
+                  "type": "string"
+                },
+                "properties": {
+                  "fields": {
+                    "description": "JSON object: the type's fields",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "JSON object: extra scope keys, e.g. class",
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "description": "material type, e.g. core.item",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Upload Material Api V1 Materials Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Material"
       }
     },
     "/api/v1/materials/import/sc-session": {

@@ -7,6 +7,10 @@
 # If SC keeps its user data elsewhere, it adds --data-root <its user data>\edu-agents.
 data_root: '%LOCALAPPDATA%\SmartClassroom\edu-agents'
 
+# Semantic search: SC's content_search, started by SC when its content search feature is on.
+# Without it, or while it is down, searching materials is keyword only.
+content_search_url: http://127.0.0.1:9011
+
 # The other settings keep their defaults, shown here for reference; uncomment a line to change it.
 
 # Smart Classroom's address: its model (/v1) writes the drafts, its sessions API gives the classes.

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 from ..errors import BudgetExhausted, HookError, InfrastructureError, InvalidEdit, PackError, TimeLimitReached
 from ..llm import ChatRequest, ChatResult, LLMCapabilities
 from ..models import EvidenceRef, Material, MaterialRef
+from ..retrieval import ReadOnlyRetrieval
 from ..tools import ReadOnlyStore, ToolContext, ToolResult
 from ..tools.executor import ToolExecutor
 from ..util import digest
@@ -216,7 +217,7 @@ class Ctx:
     def tool_context(self) -> ToolContext:
         return ToolContext(mission_id=self.mission_id, locale=self.locale, params=self.params, inputs=self.inputs,
                            store=ReadOnlyStore(self.deps.services.store), llm=self.chat, prompt=self.prompt,
-                           capabilities=self.capabilities)
+                           capabilities=self.capabilities, retrieval=ReadOnlyRetrieval(self.deps.services.retrieval))
 
     @property
     def tools(self) -> dict[str, Any]:

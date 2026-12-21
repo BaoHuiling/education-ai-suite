@@ -10,12 +10,15 @@ For people who change the core, the reference UI or a pack. To install and use e
 edu-agents/
   edu_agents/            core: runtime, API, store, tools, providers; pack_api.py is the only module packs may import
     runtime/             graph template + builder, node wrapper, runner, hooks interface
-    tools/               ToolSpec, executor, built-in tools
+    tools/               ToolSpec, executor, built-in tools; materials.py: material_query/search/read for any type
     llm/                 provider interface, mock provider, Smart Classroom provider (sc_openai)
     sources.py           where SC sessions come from: sc_http (SC's API), sc_local_dir (SC's session folder)
+    imports.py           import records, uploads (POST /materials)
+    retrieval.py         search: SQLite FTS5 keyword index + SC content_search (semantic), RRF, background sync
+    documents.py         DocxWriter for pack exporters (through pack_api)
     prompts/             core default prompts, e.g. item_writer for the shared content engine
   packs/homework/        #106 agent pack: manifest, schemas, prompts (zh-CN, en-US), hooks, exporters, tests
-  types/core, types/sc   type packs: core.item, core.assessment, sc.session (+ transcript extractor)
+  types/core, types/sc   type packs: core.item, core.assessment, sc.session, with their extractors (text chunks)
   profiles/              example geo profiles; the live one is <data_root>/profile.yaml
   config/                settings files: sc-app.yaml (started by the SC app), dev.yaml, dev-mock.yaml (mock LLM + fixtures),
                          docker.yaml (the Linux container)
@@ -51,6 +54,8 @@ npm run electron:dev   # the desktop window on the dev server
 ```
 
 `config/dev.yaml` expects SC run from its source folder next to edu-agents (`smart-classroom/Windows`; start it yourself, edu-agents never starts SC): the model at `http://127.0.0.1:8000/v1`, the classes read straight from `../smart-classroom/Windows/storage/smart-classroom`. If you changed `Project` in SC's `runtime_config.yaml`, change `root` to match. Without `session_sources`, classes come through SC's sessions API instead (`config/sc-app.yaml`), which needs SC newer than 2026.3.0 (#262, timestamped transcripts).
+
+Semantic search uses SC's content_search at `content_search_url` (`http://127.0.0.1:9011` in `config/dev.yaml`). It runs only when SC's content search feature is on; otherwise `GET /api/v1/health` shows `retrieval.semantic: unavailable` and search is keyword only. The background worker sends each indexed material version to content_search (`ingest-text`, one call per chunk, bucket and `app` meta key `edu-agents`), polls the tasks, retries failures, and deletes older versions and deleted materials (`cleanup-task`). `index_state` in the database has each version's state. A material imported before an index existed is indexed at the next start.
 
 ## Started by Smart Classroom
 

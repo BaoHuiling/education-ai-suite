@@ -21,11 +21,12 @@ from typing import Any, Protocol
 import httpx
 
 from .errors import ImportFailed
+from .imports import ImportLog
 from .llm.sc_openai import HEALTH_CONNECT_S
 from .models import Material, MaterialDraft, NewFile, Source
 from .store import SqliteMaterialStore
 from .types_registry import TypeRegistry
-from .util import dumps, new_id, now_iso
+from .util import now_iso
 
 SESSION_TYPE = "sc.session"
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -243,11 +244,13 @@ def _same_text(files: dict[str, bytes]) -> dict[str, bytes]:
 class SessionImporter:
     """``describe → fetch → hash → store blobs → extract → register → index`` (contracts §6.3)."""
 
-    def __init__(self, sources: list[SessionSource], store: SqliteMaterialStore, types: TypeRegistry, db: Any):
+    def __init__(self, sources: list[SessionSource], store: SqliteMaterialStore, types: TypeRegistry, log: ImportLog,
+                 retrieval: Any):
         self.sources = {s.name: s for s in sources}
         self.store = store
         self.types = types
-        self.db = db
+        self.log = log
+        self.retrieval = retrieval
 
     def source(self, name: str | None) -> SessionSource:
         if not self.sources:
@@ -259,7 +262,7 @@ class SessionImporter:
         return self.sources[name]
 
     def import_session(self, session_id: str, source: str | None = None) -> Material:
-        record = self._start()
+        record = self.log.start("sc_session")
         try:
             src = self.source(source)
             if (why := src.health()) is not None:
@@ -284,33 +287,18 @@ class SessionImporter:
                 files=[NewFile(role=r, name=ROLE_FILES[r][2], mime=ROLE_FILES[r][1], data=b) for r, b in files.items()],
                 derived=extracted.derived if extracted else {},
             ))
-            self._step(record, "index", status="skipped")   # retrieval provider: next build
-            self._finish(record, "done", mat)
+            self._step(record, "index", **self.retrieval.index(mat, extracted.chunks if extracted else None))
+            self.log.finish(record, "done", mat)
             return mat
         except ImportFailed as exc:
-            self._finish(record, "failed", None, str(exc))
+            self.log.finish(record, "failed", None, str(exc))
             raise
         except Exception as exc:
-            self._finish(record, "failed", None, type(exc).__name__)
+            self.log.finish(record, "failed", None, type(exc).__name__)
             raise ImportFailed(f"import failed: {type(exc).__name__}") from exc
 
-    # --- import records ------------------------------------------------------------------------
-    def _start(self) -> dict[str, Any]:
-        rec = {"id": new_id("imp"), "steps": []}
-        self.db.execute("INSERT INTO imports(id, kind, status, steps, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-                        (rec["id"], "sc_session", "running", "[]", now_iso(), now_iso()))
-        return rec
-
-    def _step(self, rec: dict[str, Any], name: str, status: str = "done") -> None:
-        rec["steps"].append({"step": name, "status": status, "at": now_iso()})
-        self.db.execute("UPDATE imports SET steps=?, updated_at=? WHERE id=?", (dumps(rec["steps"]), now_iso(), rec["id"]))
-
-    def _finish(self, rec: dict[str, Any], status: str, mat: Material | None, error: str | None = None) -> None:
-        self.db.execute("UPDATE imports SET status=?, material_id=?, version=?, error=?, updated_at=? WHERE id=?",
-                        (status, mat.id if mat else None, mat.version if mat else None, error, now_iso(), rec["id"]))
-        rec["status"] = status
-        rec["material_id"] = mat.id if mat else None
+    def _step(self, rec: dict[str, Any], name: str, status: str = "done", **detail: Any) -> None:
+        self.log.step(rec, name, status, **detail)
 
     def last_import_id(self) -> str | None:
-        r = self.db.one("SELECT id FROM imports ORDER BY created_at DESC, id DESC LIMIT 1")
-        return r["id"] if r else None
+        return self.log.last_id()
