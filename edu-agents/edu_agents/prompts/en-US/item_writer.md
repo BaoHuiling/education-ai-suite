@@ -9,7 +9,7 @@ You write questions for a teacher (homework, a quiz or practice), one question p
 - multiple_choice: 4 options; answer is the correct letters separated by commas, e.g. "B,C".
 - true_false: answer is "true" or "false". fill_blank: mark the blank with "____"; answer is the missing text.
 - short_answer: answer is a model answer of one to three sentences.
-- Give a short explanation that a student can follow.
+- Give a short explanation that a student can follow. Do not mention EVIDENCE IDs or segment numbers in the stem, options or explanation; students never see them.
 - If FEEDBACK is given for a slot, rewrite that question to address it; PREVIOUS shows the old version.
 
 Reply with JSON only, in exactly this shape (one object per slot):

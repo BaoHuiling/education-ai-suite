@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-from edu_agents.tools.builtin import _normalize_item, parse_json
+from edu_agents.tools.builtin import _normalize_item, check_item, parse_json
 
 # The rewrite-round reply of a live run (2026-12-17), shortened: options as an object, evidence as one string.
 LIVE_REPLY = json.dumps({"items": [
@@ -75,3 +75,12 @@ def test_valid_json_is_read_strictly_and_garbage_still_fails() -> None:
     for bad in ("no json here", "{", "{,}"):
         with pytest.raises(ValueError):
             parse_json(bad)
+
+
+def test_evidence_ids_in_student_text_are_flagged() -> None:
+    item = {"slot_id": "q1", "type": "short_answer", "stem": "Why do plants need light?", "options": [],
+            "answer": "To make food.", "explanation": "Segment s0012 says plants make food with light (s0013).",
+            "evidence": ["s0012", "s0013", "s0014"]}
+    assert check_item(item) == ["mentions evidence ids s0012, s0013; students never see them"]
+    item["explanation"] = "Plants make food with light; see the class at 01:12 (s00120 is not an id)."
+    assert check_item(item) == []

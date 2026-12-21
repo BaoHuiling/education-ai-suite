@@ -360,7 +360,18 @@ def check_item(item: dict[str, Any]) -> list[str]:
         problems.append("true/false answer must be true or false")
     if not item.get("evidence"):
         problems.append("no evidence cited")
+    leaked = _leaked_ids(item)
+    if leaked:
+        problems.append(f"mentions evidence ids {', '.join(leaked)}; students never see them")
     return problems
+
+
+def _leaked_ids(item: dict[str, Any]) -> list[str]:
+    """Cited evidence ids that appear in text the student reads (stem, options, answer, explanation)."""
+    visible = " ".join([str(item.get(k, "")) for k in ("stem", "answer", "explanation")]
+                       + [str(o) for o in item.get("options") or []])
+    ids = [str(e) for e in item.get("evidence") or [] if str(e).strip()]
+    return [i for i in ids if re.search(rf"(?<![0-9A-Za-z]){re.escape(i)}(?![0-9A-Za-z])", visible)]
 
 
 def _validate(ctx: ToolContext, args: ValidateArgs) -> ToolResult:
