@@ -93,6 +93,14 @@ def test_lists_and_describes_sessions(sc_dir: Path) -> None:
     assert m.state == "finalized" and {"transcript_ts", "transcript", "summary", "topics"} <= set(m.roles)
 
 
+def test_local_dir_lists_only_session_folders(sc_dir: Path) -> None:
+    """SC's ``audio/`` folder of uploaded recordings sits next to the sessions on both platforms."""
+    (sc_dir / "audio").mkdir()
+    (sc_dir / "audio" / "lesson.wav").write_bytes(b"RIFF")
+    local = ScLocalDir("sc_local_dir", sc_dir, "http://sc:8000")
+    assert [r.session_id for r in local.list_sessions()] == [SID]
+
+
 def test_both_sources_give_the_same_version(sc_dir: Path) -> None:
     with DryRun() as dry:
         local = ScLocalDir("sc_local_dir", sc_dir, "http://sc:8000")

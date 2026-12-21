@@ -91,7 +91,7 @@ class ScLocalDir:
         out = []
         if not self.root.is_dir():
             return out
-        for d in sorted(p for p in self.root.iterdir() if p.is_dir() and SAFE_ID.match(p.name)):
+        for d in sorted(p for p in self.root.iterdir() if p.is_dir() and SAFE_ID.match(p.name) and _is_session(p)):
             started = datetime.fromtimestamp(d.stat().st_mtime, UTC)
             if since and started < since:
                 continue
@@ -213,6 +213,12 @@ class ScHttp:
     def source_ref(self, session_id: str) -> str:
         host = re.sub(r"^https?://", "", self.sc_url)
         return f"sc://{host}/sessions/{session_id}"
+
+
+def _is_session(d: Path) -> bool:
+    """A session folder has SC's ``raw/`` or ``result/``. SC keeps other folders next to the sessions
+    (``audio/`` for uploaded recordings), which are not classes."""
+    return (d / "raw").is_dir() or (d / "result").is_dir()
 
 
 def _label(sources: Any) -> str | None:
