@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# Docker (Linux): the edu-agents container started by compose.yaml, next to Smart Classroom's
+# Docker Compose deployment on the same machine. The paths are inside the container:
+# compose.yaml mounts SC's session folder read-only at /sc-sessions and a volume at /data.
+#   python -m edu_agents --config config/docker.yaml
+data_root: /data
+# SC's app through the port it publishes on the host (compose.yaml maps host.docker.internal there).
+sc_url: http://host.docker.internal:8000
+session_sources:
+  - {kind: sc_local_dir, root: /sc-sessions}
+# Inside the container; compose.yaml decides which host port reaches it.
+host: 0.0.0.0
+port: 8100

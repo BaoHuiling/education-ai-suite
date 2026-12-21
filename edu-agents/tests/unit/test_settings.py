@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from edu_agents.config import REPO_ROOT, Settings
@@ -74,3 +76,21 @@ def test_the_common_settings_files_load(name, monkeypatch, tmp_path):
     assert (s.host, s.port) == ("127.0.0.1", 8100)
     if name == "sc-app" and os.name == "nt":                # inside SC's user data folder, removed with it
         assert s.data_root == tmp_path / "Local" / "SmartClassroom" / "edu-agents"
+
+
+def test_the_docker_settings_match_compose_and_the_image():
+    """config/docker.yaml names paths inside the container; compose.yaml and the Dockerfile provide them."""
+    s = Settings.load(REPO_ROOT / "config" / "docker.yaml")
+    assert (s.host, s.port, s.sc_url) == ("0.0.0.0", 8100, "http://host.docker.internal:8000")
+    raw = yaml.safe_load((REPO_ROOT / "config" / "docker.yaml").read_text(encoding="utf-8"))
+    [source] = raw["session_sources"]
+    assert source["kind"] == "sc_local_dir"
+    service = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text(encoding="utf-8"))["services"]["edu-agents"]
+    # "<source>:<target>[:<options>]"; the source may hold "${VAR:-default}"
+    mounts = dict(re.match(r"^.*?:(/[^:]*)(?::(\w+))?$", v).groups() for v in service["volumes"])
+    assert mounts[source["root"]] == "ro"                   # SC's classes, never written
+    assert raw["data_root"] in mounts
+    assert service["ports"] == ["${EDU_AGENTS_PORT:-8100}:8100"]
+    assert "host.docker.internal:host-gateway" in service["extra_hosts"]
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert 'CMD ["python", "-m", "edu_agents", "--config", "config/docker.yaml"]' in dockerfile
