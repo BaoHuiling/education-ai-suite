@@ -71,6 +71,9 @@ _FEATURE_PROFILES: Dict[str, FrozenSet[str]] = {
     "video_analytics":     frozenset({"va"}),
     # Reads ASR-derived outputs (summary/mindmap/transcript) and calls text_gen.
     "report":              frozenset({"asr", "text-gen"}),
+    # Before-class generation runs on text_gen only; no recording is needed.
+    "content_gen":         frozenset({"text-gen"}),
+    "course_prep":         frozenset({"text-gen"}),
 }
 
 # Known profile names, for validating/ordering output deterministically.

@@ -15,6 +15,8 @@ KNOWN_FEATURE_IDS = frozenset({
     "content_search",
     "qa",
     "report",
+    "content_gen",
+    "course_prep",
 })
 
 

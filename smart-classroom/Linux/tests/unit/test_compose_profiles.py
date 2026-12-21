@@ -144,3 +144,9 @@ def test_report_alone_needs_asr_and_text_gen(monkeypatch):
     # in the opt-in VA side-car profile.
     monkeypatch.setattr(compose_profiles, "config", _features("report"))
     assert compose_profiles.resolve_profiles() == ["asr", "text-gen"]
+
+
+def test_course_prep_alone_needs_only_text_gen(monkeypatch):
+    # Before-class generation works from uploaded files; no ASR container.
+    monkeypatch.setattr(compose_profiles, "config", _features("course_prep"))
+    assert compose_profiles.resolve_profiles() == ["text-gen"]

@@ -1,7 +1,9 @@
 import logging
 
 from .asr_feature import ASRFeature
+from .content_gen_feature import ContentGenFeature
 from .content_search_feature import ContentSearchFeature
+from .course_prep_feature import CoursePrepFeature
 from .mindmap_feature import MindmapFeature
 from .qa_feature import QAFeature
 from .registry import REGISTRY, register
@@ -21,6 +23,8 @@ _BUILTIN_FEATURES = [
     ContentSearchFeature,
     QAFeature,
     ReportFeature,
+    ContentGenFeature,
+    CoursePrepFeature,
 ]
 
 

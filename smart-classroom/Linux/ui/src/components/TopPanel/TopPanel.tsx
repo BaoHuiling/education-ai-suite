@@ -7,13 +7,15 @@ import SettingsModal from '../Menu/SettingsButton';
 import { useTranslation } from 'react-i18next';
 import type { FeatureGuard } from '../../utils/featureGuards';
 
+type Screen = 'main' | 'content-search' | 'course-prep';
+
 interface TopPanelProps {
   projectName: string;
   setProjectName: (name: string) => void;
   isSettingsOpen: boolean;
   setIsSettingsOpen: (isOpen: boolean) => void;
-  activeScreen: 'main' | 'content-search';
-  setActiveScreen: (screen: 'main' | 'content-search') => void;
+  activeScreen: Screen;
+  setActiveScreen: (screen: Screen) => void;
   featureGuard: FeatureGuard;
   hasMainFeatures: boolean;
 }
@@ -35,6 +37,7 @@ const TopPanel: React.FC<TopPanelProps> = ({
 
   // Show Content Search UI if either content_search OR qa feature is enabled
   const hasContentSearchFeatures = featureGuard.hasFeature('content_search') || featureGuard.hasFeature('qa');
+  const hasCoursePrepFeature = featureGuard.hasFeature('course_prep');
 
   // Close nav menu when clicking outside
   useEffect(() => {
@@ -101,6 +104,15 @@ const TopPanel: React.FC<TopPanelProps> = ({
               <span className="menu-icon">🏠</span>
               <span className={!hasMainFeatures ? 'disabled' : ''}>{t('menu.home', 'Home')}</span>
             </li>
+            {hasCoursePrepFeature && (
+              <li
+                className={activeScreen === 'course-prep' ? 'active' : ''}
+                onClick={() => handleNavItemClick(() => setActiveScreen('course-prep'))}
+              >
+                <span className="menu-icon">📚</span>
+                <span>{t('coursePrep.title', 'Course Preparation')}</span>
+              </li>
+            )}
             <li
               className={`${activeScreen === 'content-search' ? 'active' : ''} ${!hasContentSearchFeatures ? 'no-click' : ''}`}
               onClick={() => hasContentSearchFeatures && handleNavItemClick(() => setActiveScreen('content-search'))}
@@ -113,6 +125,21 @@ const TopPanel: React.FC<TopPanelProps> = ({
       )}
     </div>
   );
+
+  if (activeScreen === 'course-prep') {
+    return (
+      <header className="top-panel">
+        <div className="brand-slot">
+          {renderNavMenu()}
+          <img src={BrandSlot} alt="Intel Logo" className="logo" />
+          <span className="app-title">{t('coursePrep.title', 'Course Preparation')}</span>
+        </div>
+        <div className="action-slot">
+          <LanguageSwitcher />
+        </div>
+      </header>
+    );
+  }
 
   if (activeScreen === 'content-search') {
     return (

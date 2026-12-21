@@ -92,6 +92,7 @@ beautifulsoup4==4.14.3
 fire==0.7.1
 rapidfuzz==3.14.3
 python-docx==1.2.0
+python-pptx>=1.0.2
 # Class report PDF (markdown -> PDF); Pango and a CJK font come from
 # docker/system_requirements.txt
 weasyprint==70.0

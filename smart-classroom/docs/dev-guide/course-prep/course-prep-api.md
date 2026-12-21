@@ -9,7 +9,9 @@ finds the key topics, and uses the local text-generation model to draft a
 **summary** and a **lesson plan**. The teacher edits the drafts and exports them.
 
 > [!NOTE]
-> **Platform:** Course Preparation is available on Windows only.
+> **Platform:** Course Preparation is available on Windows and Linux. The API is the same on both.
+> On Linux the generation model is served by OVMS (`models.text_gen.provider: ovms`), and
+> the course data lives under `storage/course_prep` on the `STORAGE_DIR` volume of the app container.
 
 The API is split in two parts that share one job engine:
 
@@ -983,7 +985,7 @@ by endpoints that start a job.
 ## Data storage
 
 Everything is stored as files under `course_prep.data_dir` (default
-`Windows/storage/course_prep`). Nothing is sent to an external service: generation uses
+`storage/course_prep` next to `main.py`). Nothing is sent to an external service: generation uses
 the local text-generation model.
 
 ```

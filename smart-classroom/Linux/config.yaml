@@ -14,6 +14,8 @@ features:
   video_analytics:    { enabled: true }    
   qa:                 { enabled: true }
   report:             { enabled: true }
+  content_gen:        { enabled: true }
+  course_prep:        { enabled: true }
 
 monitoring:
   logs_dir: ./monitoring/logs
@@ -175,6 +177,20 @@ report:               # on/off lives in features.report; these are tuning knobs
   max_difficulty_points: 4
   pacing_slow_max: 260
   pacing_fast_min: 520
+
+# Before-class content generation (features.content_gen / features.course_prep).
+# Generation runs on models.text_gen; nothing here loads another model.
+course_prep:
+  data_dir: ./storage/course_prep
+  limits:
+    max_files: 10          # files per course
+    max_file_mb: 25        # per file
+    max_total_mb: 250      # all files of one course
+    max_pages: 300         # PDF pages + slides + docx pages per course
+    max_chars: 400000      # extracted characters per course
+  defaults:
+    lesson_duration_min: 45
+  ocr_enabled: true        # course_prep requests the ocr capability (loads the OCR model at startup) to read scanned or handwritten pages; false = never OCR
 
 content_search:
   host_addr: "127.0.0.1"

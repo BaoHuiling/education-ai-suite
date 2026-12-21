@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import TopPanel from './components/TopPanel/TopPanel';
 import HeaderBar from './components/Header/Header';
 import Body from './components/common/Body';
+import CoursePrepScreen from './components/CoursePrep/CoursePrepScreen';
 import Footer from './components/Footer/Footer';
 import ReportPanel from './components/ReportPanel';
 import './App.css';
@@ -24,7 +25,7 @@ const App: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [backendStatus, setBackendStatus] = useState<'checking' | 'available' | 'unavailable'>('checking');
-  const [activeScreen, setActiveScreen] = useState<'main' | 'content-search'>('main');
+  const [activeScreen, setActiveScreen] = useState<'main' | 'content-search' | 'course-prep'>('main');
   useVideoPipelineMonitor();
   // Both pipelines are driven from here, not from the panels that display them,
   // so they keep running while the user moves around the UI.
@@ -52,6 +53,8 @@ const App: React.FC = () => {
     if (!hasMainFeature && hasContentSearchFeature) {
       console.log('📋 Main features disabled, content-search enabled - auto-switching to content-search screen');
       setActiveScreen('content-search');
+    } else if (!hasMainFeature && guard.hasFeature('course_prep')) {
+      setActiveScreen('course-prep');
     }
   }, [featuresLoaded, guard]);
 
@@ -175,9 +178,18 @@ const App: React.FC = () => {
           <span>{t('contentSearch.subtitle')}</span>
         </div>
       )}
-      <div className="main-content">
-        <Body isModalOpen={isSettingsOpen} activeScreen={activeScreen} featureGuard={guard} hasMainFeatures={hasMainFeatures} />
+      {/* Stays mounted behind Course Preparation so a running pipeline and its
+          panels keep their state. */}
+      <div style={{ display: activeScreen === 'course-prep' ? 'none' : 'contents' }}>
+        <div className="main-content">
+          <Body isModalOpen={isSettingsOpen} activeScreen={activeScreen === 'course-prep' ? 'main' : activeScreen} featureGuard={guard} hasMainFeatures={hasMainFeatures} />
+        </div>
       </div>
+      {activeScreen === 'course-prep' && (
+        <div className="main-content">
+          <CoursePrepScreen />
+        </div>
+      )}
       <Footer />
       {/* Mounted for the app's lifetime (it returns null while closed) so a
           report keeps streaming in if the teacher closes the panel. */}
