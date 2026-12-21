@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from edu_agents.pack_api import DOCX_MIME, DocxWriter
+
 TYPE_LABEL = {
     "zh-CN": {"single_choice": "单选题", "multiple_choice": "多选题", "true_false": "判断题", "fill_blank": "填空题",
               "short_answer": "简答题"},
@@ -63,4 +65,24 @@ def to_markdown(content: dict[str, Any], artifact: dict[str, Any], locale: str) 
     return ("\n".join(out) + "\n").encode("utf-8"), "text/markdown", "md"
 
 
-EXPORTERS = {"md": to_markdown}
+def to_docx(content: dict[str, Any], artifact: dict[str, Any], locale: str) -> tuple[bytes, str, str]:
+    """The same layout as the Markdown export, as a Word document a teacher can edit and print."""
+    loc = locale if locale in TEXT else "en-US"
+    items = content.get("items", [])
+    doc = DocxWriter(loc)
+    doc.heading(artifact.get("title", ""), level=0)
+    for n, it in enumerate(items, 1):
+        doc.paragraph(it["stem"], lead=f"{n}. ({TYPE_LABEL[loc].get(it['type'], it['type'])})")
+        for o in it.get("options", []):
+            doc.paragraph(str(o), indent=True)
+    doc.heading(TEXT[loc]["answers"], level=1)
+    for n, it in enumerate(items, 1):
+        doc.paragraph(str(it["answer"]), lead=f"{n}.")
+        if it.get("explanation"):
+            doc.paragraph(it["explanation"], lead=f"{TEXT[loc]['explanation']}:", indent=True)
+        if it.get("evidence"):
+            doc.paragraph(class_times(it["evidence"], artifact), lead=f"{TEXT[loc]['evidence']}:", indent=True)
+    return doc.to_bytes(), DOCX_MIME, "docx"
+
+
+EXPORTERS = {"md": to_markdown, "docx": to_docx}

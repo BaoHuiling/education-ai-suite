@@ -8,6 +8,7 @@ isolation check rejects pack code that imports it.
 
 from __future__ import annotations
 
+from .documents import DOCX_MIME, DocxWriter
 from .errors import HookError, InvalidEdit
 from .llm import ChatRequest, ChatResult
 from .models import EvidenceRef, Locator, Material, MaterialRef
@@ -30,7 +31,7 @@ from .types_registry import Extracted
 
 __all__ = [
     "AgentHooks", "ArtifactDraft", "Candidate", "ChatRequest", "ChatResult", "Cost", "Critique", "Ctx",
-    "DefaultHooks", "EvidenceRef", "Extracted", "HookError", "InvalidEdit", "Locator", "Material", "MaterialRef",
+    "DOCX_MIME", "DefaultHooks", "DocxWriter", "EvidenceRef", "Extracted", "HookError", "InvalidEdit", "Locator", "Material", "MaterialRef",
     "MissionRequest", "Need", "Start", "ToolContext", "ToolResult", "ToolSpec", "WorkItem", "WorkRequest",
     "WorkResult", "check_item", "failed", "parse_json",
 ]

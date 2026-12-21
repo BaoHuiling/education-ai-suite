@@ -39,7 +39,7 @@ review:
   plan_review: optional
   output_review: required
 outputs:
-  - {type: core.assessment, exports: [md, json]}   # docx: next build
+  - {type: core.assessment, exports: [md, docx, json]}
 hooks: edu_agents_homework.hooks:HomeworkHooks
 locales: [zh-CN, en-US]
 prompts: prompts/
