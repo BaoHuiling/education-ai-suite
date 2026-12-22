@@ -46,12 +46,20 @@ MAX_CHARS_PER_SEGMENT = _max_chars if isinstance(_max_chars, int) and _max_chars
 
 
 def _merge_segments(all_segments: list[dict]) -> list[dict]:
-    """Merge consecutive same-speaker segments into one turn."""
+    """Merge consecutive same-speaker segments into turns of at most MAX_CHARS_PER_SEGMENT characters.
+
+    A cap of 0 turns merging off, as config.yaml documents and as Windows does:
+    the segments are kept as the service returned them. Merging without a cap
+    would turn a recording without diarization (one speaker) into one segment
+    for the whole class, with no timestamps inside it.
+    """
+    if MAX_CHARS_PER_SEGMENT <= 0:
+        return [dict(seg) for seg in all_segments]
     merged: list[dict] = []
     for seg in all_segments:
         prev = merged[-1] if merged else None
         if prev is not None and prev["speaker"] == seg["speaker"]:
-            if MAX_CHARS_PER_SEGMENT <= 0 or len(prev["text"]) + 1 + len(seg["text"]) <= MAX_CHARS_PER_SEGMENT:
+            if len(prev["text"]) + 1 + len(seg["text"]) <= MAX_CHARS_PER_SEGMENT:
                 prev["text"] = f"{prev['text']} {seg['text']}".strip()
                 prev["end"] = max(prev["end"], seg["end"])
                 continue
