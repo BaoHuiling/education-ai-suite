@@ -221,6 +221,7 @@ content_search:
   file_ingest:
     host_addr: "127.0.0.1"
     port: 9990
+    cpu_threads: 4                  # caps ingest-server CPU threads; 0 = no cap
     collection_name: "content-search"
     doc_embedding_device: "CPU"
     visual_embedding_model: "CLIP/clip-xlm-roberta-base-vit-b-32"
@@ -247,6 +248,15 @@ content_search:
     max_history_turns: 3    # number of prior conversation turns (user+assistant pairs) sent to the VLM
     context_window: 16384   # token budget for dynamic context selection;
     retrieval_score_threshold: 60  # minimum relevance score (0-100) a chunk must have to be used as context
+
+  session_ingest:                   # index each class session's transcript/summary into Content Search
+    enabled: true
+    transcript: true
+    summary: true
+    max_inflight: 1                 # concurrent ingest jobs
+    retries: 3                      # retries after a failed attempt, with exponential backoff
+    defer_while_text_gen_busy: false  # hold new ingest jobs while summary/mindmap generation runs
+    defer_while_asr_busy: true      # Windows: ASR runs in-process on CPU
 
 # ── Telegram integration (OpenClaw bridge) ────────────────────────────────────
 # Set enabled: true and fill in bot_token + chat_id to activate.

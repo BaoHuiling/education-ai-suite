@@ -15,6 +15,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from './Modal';
 import MicrophoneSelect from '../Inputs/MicrophoneSelect';
+import SessionMetaFields from '../Inputs/SessionMetaFields';
 import '../../assets/css/UploadFilesModal.css';
 import { getAudioDevices, getSettings, saveSettings } from '../../services/api';
 import { readCameras, writeCameras, type CameraUrls } from '../../services/cameraStorage';
@@ -47,6 +48,8 @@ const StartRecordingModal: React.FC<StartRecordingModalProps> = ({
   const { t } = useTranslation();
   const [microphone, setMicrophone] = useState('');
   const [cameras, setCameras] = useState<CameraUrls>(readCameras);
+  const [sessionName, setSessionName] = useState('');
+  const [sessionTags, setSessionTags] = useState<string[]>([]);
   const [availableDevices, setAvailableDevices] = useState<string[]>([]);
   // Name and location are not edited here; they are held so saving the
   // microphone can post them back unchanged.
@@ -189,7 +192,7 @@ const StartRecordingModal: React.FC<StartRecordingModalProps> = ({
       // Held open for the whole sequence: it is not a live session until this
       // resolves, and closing first made a multi-second startup look like
       // nothing had happened.
-      await onStart({ microphone, ...trimmed }, setProgress);
+      await onStart({ microphone, ...trimmed, sessionName, tags: sessionTags }, setProgress);
     } catch (e) {
       console.error('Failed to start recording:', e);
       setError(t('errors.failedToStartRecording', 'Failed to start recording'));
@@ -207,6 +210,16 @@ const StartRecordingModal: React.FC<StartRecordingModalProps> = ({
         <h2>{t('startRecording.title', 'Start Recording')}</h2>
         <hr className="modal-title-line" />
         <div className="modal-body">
+          {featureGuard.isSessionIngestEnabled() && (
+            <SessionMetaFields
+              name={sessionName}
+              tags={sessionTags}
+              onNameChange={setSessionName}
+              onTagsChange={setSessionTags}
+              disabled={starting}
+            />
+          )}
+
           {hasAudioFeatures ? (
             <div className="modal-input-group">
               <label htmlFor="microphone">{t('settings.microphone')}</label>

@@ -509,6 +509,9 @@
     "loading": "Files Loading...",
     "retry": "Retry",
     "noFiles": "No files uploaded.",
+    "uploadedFilesTab": "Documents & Media",
+    "sessionFilesTab": "Class Sessions",
+    "noSessionFiles": "No class session files yet. Transcripts and summaries appear here automatically after a session ends.",
     "fileName": "File Name",
     "type": "Type",
     "filterByType": "Filter by Type",
@@ -683,6 +686,7 @@
     "stillIndexing": "Session {{names}} is still being indexed. Try again shortly.",
     "searchIncomplete": "Session {{names}} is still being indexed; results may be incomplete.",
     "answerIncomplete": "Not covered yet: session {{names}} is still being indexed."
+  },
   "coursePrep": {
     "title": "Course Preparation",
     "loading": "Loading…",

@@ -199,6 +199,57 @@ class Indexer:
             return None, []
         return res, all_ids
 
+    def delete_by_meta(self, filters: dict) -> list:
+        """Delete every entry whose metadata matches `filters` (search filter syntax), in both collections."""
+        removed = []
+        targets = (
+            (self.visual_db_inited, self.visual_collection_name, self.visual_id_map),
+            (self.document_db_inited, self.document_collection_name, self.document_id_map),
+        )
+        for inited, collection_name, id_map in targets:
+            if not inited:
+                continue
+            ids = self.client.get_ids(collection_name=collection_name, filters=filters)
+            if not ids:
+                continue
+            self.client.delete(collection_name=collection_name, ids=ids)
+            self._forget_ids(id_map, ids)
+            removed.extend(ids)
+        if removed:
+            self._forget_ids(self.video_summary_id_map, removed)
+        return removed
+
+    def update_meta(self, file_path, changes: dict, remove=(), new_file_path=None) -> int:
+        """Change the metadata of every entry of `file_path`, keeping its vectors.
+
+        With `new_file_path` the entries move there, as if that file had been indexed.
+        Returns the number of entries updated.
+        """
+        if new_file_path:
+            changes = {**changes, "file_path": new_file_path}
+        updated = 0
+        for collection_name, id_map in (
+            (self.visual_collection_name, self.visual_id_map),
+            (self.document_collection_name, self.document_id_map),
+        ):
+            ids = id_map.get(file_path)
+            if not ids:
+                continue
+            updated += self.client.update_meta(ids, collection_name, changes, remove)
+            if new_file_path:
+                id_map.setdefault(new_file_path, []).extend(id_map.pop(file_path))
+        return updated
+
+    @staticmethod
+    def _forget_ids(id_map, ids):
+        gone = {str(i) for i in ids}
+        for file_path, file_ids in list(id_map.items()):
+            remaining = [i for i in file_ids if str(i) not in gone]
+            if remaining:
+                id_map[file_path] = remaining
+            else:
+                del id_map[file_path]
+
     def delete_by_ids(self, ids):
         """Delete specific entries by their IDs and update id_maps accordingly.
 

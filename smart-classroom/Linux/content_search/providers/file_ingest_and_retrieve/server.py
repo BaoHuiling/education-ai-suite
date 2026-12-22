@@ -33,7 +33,7 @@ from fastapi.responses import JSONResponse
 import os
 
 from pydantic import BaseModel, field_validator
-from typing import Optional, Dict, List, Union
+from typing import Any, Optional, Dict, List, Union
 
 import asyncio
 import tempfile
@@ -91,6 +91,12 @@ _MetaValue = Union[str, int, float, bool]
 
 class DeleteByMetaRequest(BaseModel):
     filter: Dict[str, Union[_MetaValue, List[_MetaValue]]]
+
+class UpdateMetaRequest(BaseModel):
+    file_path: str
+    meta: Dict[str, Any] = {}
+    remove: List[str] = []
+    new_file_path: Optional[str] = None
 
 app = FastAPI()
 
@@ -549,6 +555,27 @@ def delete_by_meta(request: DeleteByMetaRequest):
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error deleting by metadata: {str(e)}")
+
+
+@app.post("/v1/dataprep/update_meta")
+def update_meta(request: UpdateMetaRequest):
+    """
+    Change the metadata of every entry of `file_path` without re-embedding it.
+
+    `remove` keys are dropped, then `meta` is merged in. With `new_file_path` the
+    entries move to that path, and the one-time ChromaDB import stops restoring
+    the old one.
+    """
+    for path in (request.file_path, request.new_file_path):
+        if path is not None and not path.startswith("local://"):
+            raise HTTPException(status_code=400, detail="File paths must start with 'local://'.")
+    try:
+        if request.new_file_path:
+            chroma_import.forget(request.file_path)
+        updated = indexer.update_meta(request.file_path, request.meta, request.remove, request.new_file_path)
+        return JSONResponse(content={"updated": updated}, status_code=200)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error updating metadata: {str(e)}")
 
 
 @app.delete("/v1/dataprep/delete_all")

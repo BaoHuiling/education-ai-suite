@@ -193,6 +193,14 @@ def test_files_deleted_before_or_during_import_stay_deleted(env):
     assert "22" not in [r[0] for r in indexer.restored]
 
 
+def test_rows_deleted_by_metadata_before_or_during_import_stay_deleted(env):
+    make, indexer, ingested, _ = env
+    make().forget_matching({"tags": ["CS101"]})   # recorded on disk too
+    make().run()
+    assert [r[0] for r in indexer.restored] == ["23"]
+    assert {k for _, k, _ in ingested} == {"runs/r1/raw/image/board.png", "old.docx"}
+
+
 def test_cancel_after_delete_all(env):
     make, indexer, ingested, marker = env
     imp = make()

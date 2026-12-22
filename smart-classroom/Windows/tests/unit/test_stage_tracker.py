@@ -151,3 +151,82 @@ def test_a_side_stage_is_recorded_but_never_reaches_the_session_row():
             pass
     assert mw.call_args.args[1:3] == ("board_ocr", "done")
     assert not mset.called
+
+
+def _streamed_stage(stage):
+    with stage_tracker("s1", stage):
+        yield 1
+        yield 2
+
+
+def test_on_stage_done_fires_only_on_success():
+    with patch("utils.stage_tracker.StageEventWriter.write"), \
+            patch("utils.stage_tracker.SessionStore.set_stage"), \
+            patch("utils.stage_tracker.on_stage_done") as hook:
+        with stage_tracker("s1", "transcribe"):
+            pass
+        hook.assert_called_once_with("s1", "transcribe")
+
+        hook.reset_mock()
+        try:
+            with stage_tracker("s1", "transcribe"):
+                raise ValueError("boom")
+        except ValueError:
+            pass
+        with stage_tracker("s1", "summarize") as stage:
+            stage.fail(RuntimeError("[ERROR]: backend down"))
+        gen = _streamed_stage("summarize")
+        next(gen)
+        gen.close()
+        hook.assert_not_called()
+
+
+def test_split_request_stages_fire_on_stage_done_only_when_done():
+    from utils.stage_tracker import stage_finished, stage_started
+
+    with patch("utils.stage_tracker.StageEventWriter.write"), \
+            patch("utils.stage_tracker.SessionStore.set_stage"), \
+            patch("utils.stage_tracker.on_stage_done") as hook:
+        stage_started("s1", "va")
+        stage_finished("s1", "va", "failed")
+        hook.assert_not_called()
+        stage_started("s1", "va")
+        stage_finished("s1", "va", "done")
+        hook.assert_called_once_with("s1", "va")
+
+
+def test_close_open_stages_never_queues_ingest():
+    """Shutdown records running stages as interrupted; their output is incomplete."""
+    from utils.stage_tracker import close_open_stages, stage_finished, stage_started
+
+    with patch("utils.stage_tracker.StageEventWriter.write"), \
+            patch("utils.stage_tracker.SessionStore.set_stage"), \
+            patch("utils.stage_tracker.on_stage_done") as hook:
+        stage_started("s5", "transcribe")
+        with stage_tracker("s5", "summarize"):
+            assert close_open_stages() == 2
+        stage_finished("s5", "transcribe", "done")
+    hook.assert_not_called()
+
+
+def test_hook_failure_does_not_fail_the_stage():
+    with patch("utils.stage_tracker.StageEventWriter.write") as mw, \
+            patch("utils.stage_tracker.SessionStore.set_stage"), \
+            patch("services.session_ingest_service.on_stage_done", side_effect=RuntimeError("x")):
+        with stage_tracker("s1", "transcribe"):
+            pass
+    assert mw.call_args.args[2] == "done"
+
+
+def test_open_stages_are_reported_until_they_close():
+    from utils.stage_tracker import is_stage_open, stage_finished, stage_started
+
+    with patch("utils.stage_tracker.StageEventWriter.write"), \
+            patch("utils.stage_tracker.SessionStore.set_stage"), \
+            patch("utils.stage_tracker.on_stage_done"):
+        assert is_stage_open("transcribe") is False
+        stage_started("s6", "transcribe")
+        assert is_stage_open("transcribe") is True
+        assert is_stage_open("summarize") is False
+        stage_finished("s6", "transcribe", "done")
+        assert is_stage_open("transcribe") is False

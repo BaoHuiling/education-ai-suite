@@ -70,8 +70,10 @@ class ContentSearchFeature:
         logger.info("ContentSearchFeature torn down.")
 
     def ui_descriptor(self) -> Dict:
+        ingest = getattr(getattr(config, "content_search", None), "session_ingest", None)
         return {
             "id": self.id,
+            "session_ingest": bool(getattr(ingest, "enabled", True)),
         }
 
     def _health_gate(self, timeout: int = 300, interval: float = 3.0) -> None:

@@ -1,3 +1,4 @@
+import hashlib
 import heapq
 import queue
 import threading
@@ -108,6 +109,15 @@ def test_enqueue_missing_only_takes_done_stages_not_already_on_their_way():
     SessionStore.set_ingest(sid, "transcript", status="failed", error="boom")
     assert svc.enqueue_missing(sid) == ["transcript"]
     assert SessionStore.get(sid)["ingest"]["transcript"]["error"] is None
+
+
+def test_enqueue_missing_can_recheck_ingested_artifacts():
+    sid = _session(transcribe="done")
+    SessionStore.set_ingest(sid, "transcript", status="ready", sha256="x")
+    assert svc.enqueue_missing(sid) == []
+    assert svc.enqueue_missing(sid, recheck_ready=True) == ["transcript"]
+    assert svc.enqueue_missing(sid, recheck_ready=True) == []
+    assert SessionStore.get(sid)["ingest"]["transcript"]["sha256"] == "x"
 
 
 def test_stage_tracker_success_queues_the_artifact():
@@ -259,6 +269,12 @@ def test_repo_config_has_the_session_ingest_block():
 
     block = vars(config.content_search.session_ingest)
     assert set(block) == set(svc._DEFAULTS)
+
+
+def test_repo_config_caps_ingest_server_cpu_threads():
+    from utils.config_loader import config
+
+    assert config.content_search.file_ingest.cpu_threads > 0
 
 
 def _status_of(**entries):
@@ -421,12 +437,16 @@ def _entry(sid, artifact):
 
 @pytest.fixture
 def cs():
-    """A Content Search whose tasks report PROCESSING once, then COMPLETED."""
+    """A Content Search whose tasks report PROCESSING once, then COMPLETED, and that keeps what it indexed."""
     client = MagicMock()
     client.ingest_session_artifact.return_value = "t1"
     client.get_task.side_effect = lambda task_id: {
         "task_id": task_id,
         "status": "COMPLETED" if client.get_task.call_count > 1 else "PROCESSING",
+    }
+    client.session_artifacts.side_effect = lambda sid: {
+        c.args[1]: {"sha256": hashlib.sha256(c.args[2].encode()).hexdigest(), "indexed": True}
+        for c in client.ingest_session_artifact.call_args_list if c.args[0] == sid
     }
     with patch.object(svc, "ContentSearchClient", return_value=client):
         yield client
@@ -479,6 +499,20 @@ def test_unchanged_content_is_skipped_and_changed_content_reingested(cs):
 
     _write(sid, "transcript", "v2")
     svc._process(sid, "transcript", threading.Event())
+    assert cs.ingest_session_artifact.call_count == 2
+    assert _entry(sid, "transcript")["status"] == "ready"
+
+
+def test_unchanged_content_that_content_search_lost_is_reingested(cs):
+    sid = _session()
+    _write(sid, "transcript", "v1")
+    svc._process(sid, "transcript", threading.Event())
+    cs.session_artifacts.side_effect = None
+    cs.session_artifacts.return_value = {}
+
+    svc._process(sid, "transcript", threading.Event())
+
+    cs.session_artifacts.assert_called_with(sid)
     assert cs.ingest_session_artifact.call_count == 2
     assert _entry(sid, "transcript")["status"] == "ready"
 
@@ -561,6 +595,16 @@ def test_client_submits_and_queries_tasks():
                return_value=_response({"code": 20000, "data": {"status": "COMPLETED"}})) as get:
         assert client.get_task("a/../b")["status"] == "COMPLETED"
     assert get.call_args.args[0].endswith("/api/v1/task/query/a%2F..%2Fb")
+
+
+def test_client_reads_what_content_search_holds_of_a_session():
+    from utils.content_search_client import ContentSearchClient
+
+    held = {"transcript": {"sha256": "abc", "indexed": True}}
+    body = {"code": 20000, "data": {"session_id": "s1", "artifacts": held}}
+    with patch("utils.content_search_client.requests.get", return_value=_response(body)) as get:
+        assert ContentSearchClient().session_artifacts("s1") == held
+    assert get.call_args.args[0].endswith("/api/v1/object/sessions/s1/artifacts")
 
 
 def test_client_deletes_sessions():

@@ -70,6 +70,13 @@ export class FeatureGuard {
   }
 
   /**
+   * Whether class sessions are indexed into Content Search (content_search.session_ingest.enabled).
+   */
+  isSessionIngestEnabled(): boolean {
+    return this.featureMap.get('content_search')?.session_ingest === true;
+  }
+
+  /**
    * Get list of all enabled feature IDs
    */
   getEnabledFeatures(): string[] {

@@ -203,7 +203,7 @@ def test_get_ingest_and_reingest():
     with patch.object(ingest, "enabled", return_value=True), \
             patch.object(ingest, "enqueue_missing", return_value=["transcript"]) as me:
         assert session_service.reingest_session(sid) == {"session_id": sid, "queued": ["transcript"]}
-    me.assert_called_once_with(sid)
+    me.assert_called_once_with(sid, recheck_ready=True)
     _expect_raises(SessionNotFound, lambda: session_service.reingest_session("nope"))
 
 

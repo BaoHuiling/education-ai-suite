@@ -124,12 +124,13 @@ def get_ingest(session_id: str) -> dict:
 
 
 def reingest_session(session_id: str) -> dict:
-    """Manual retry: re-queue every finished artifact that is not indexed or on its way."""
+    """Manual retry: re-queue every finished artifact not on its way; ingested ones are re-checked."""
     if session_store.SessionStore.get(session_id) is None:
         raise SessionNotFound("session not found")
     if not session_ingest_service.enabled():
         raise IngestUnavailable("session ingest is not running (Content Search disabled?)")
-    return {"session_id": session_id, "queued": session_ingest_service.enqueue_missing(session_id)}
+    queued = session_ingest_service.enqueue_missing(session_id, recheck_ready=True)
+    return {"session_id": session_id, "queued": queued}
 
 
 def delete_session(session_id: str) -> dict:

@@ -37,6 +37,7 @@ import {
   setFrontCamera,
   setBackCamera,
   setBoardCamera,
+  setSessionMeta,
 } from '../../redux/slices/uiSlice';
 import { resetTranscript } from '../../redux/slices/transcriptSlice';
 import { resetSummary } from '../../redux/slices/summarySlice';
@@ -49,6 +50,7 @@ import {
   stopVideoAnalytics,
   createSession,
   registerSession,
+  finalizeSession,
   startMonitoring,
   stopMonitoring,
   checkRecordedVideos,
@@ -566,6 +568,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({ featureGuard, onViewReport, onVie
       console.log('🎥 Starting video-only recording (no audio processing)');
     }
 
+    let registeredSessionId: string | null = null;
     try {
       report(t('startRecording.creatingSession', 'Creating session…'));
       const sessionResponse = await createSession();
@@ -577,8 +580,12 @@ const HeaderBar: React.FC<HeaderBarProps> = ({ featureGuard, onViewReport, onVie
       const registered = await registerSession(
         sharedSessionId,
         declaredStages(featureGuard, { hasAudio: withMic, hasVideo: withCameras }),
+        undefined,
+        { sessionName: settings.sessionName, tags: settings.tags },
       );
       dispatch(setSessionRegistered(registered));
+      if (registered) registeredSessionId = sharedSessionId;
+      dispatch(setSessionMeta({ name: settings.sessionName?.trim() ?? '', tags: settings.tags ?? [] }));
       try {
         // Covers the handover as a whole: the stop, the 5s settle and the start.
         report(t('startRecording.startingMonitoring', 'Starting resource monitoring…'));
@@ -620,6 +627,9 @@ const HeaderBar: React.FC<HeaderBarProps> = ({ featureGuard, onViewReport, onVie
       setErrorMsg(t('errors.failedToStartRecording'));
       dispatch(processingFailed());
       dispatch(setIsRecording(false));
+      if (registeredSessionId) {
+        void finalizeSession(registeredSessionId, 'failed', error instanceof Error ? error.message : undefined);
+      }
       // Rethrown after the cleanup: the modal is still open and covering this
       // banner, so it is the surface that has to report the failure — and it
       // stays open, with Start live again, rather than closing on an error.

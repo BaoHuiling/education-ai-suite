@@ -125,10 +125,12 @@ All paths are on port `8000` unless stated otherwise. The Windows and Linux colu
 | GET | `/api/v1/sessions` | List sessions, newest first | ✓ | ✓ | [below](#get-apiv1sessions) |
 | GET | `/api/v1/sessions/running` | List running sessions | ✓ | ✓ | [below](#get-apiv1sessionsrunning) |
 | GET | `/api/v1/sessions/{session_id}/status` | Session and stage status | ✓ | ✓ | [below](#get-apiv1sessionssession_idstatus) |
+| GET | `/api/v1/sessions/{session_id}/ingest` | Session artifact indexing status | ✓ | ✓ | [Session Ingest API](content-search/session-auto-ingest/session-ingest-api.md#get-ingest-status) |
+| POST | `/api/v1/sessions/{session_id}/reingest` | Retry or recheck session artifacts | ✓ | ✓ | [Session Ingest API](content-search/session-auto-ingest/session-ingest-api.md#retry-and-delete) |
 | POST | `/api/v1/sessions/{session_id}/cancel` | Cancel a running session | ✓ | ✓ | [below](#post-apiv1sessionssession_idcancel) |
 | DELETE | `/api/v1/sessions/{session_id}` | Delete a session and its files | ✓ | ✓ | [below](#delete-apiv1sessionssession_id) |
-| POST | `/api/v1/sessions/register` | Record a session whose stages the client calls one by one | ✓ | – | [below](#post-apiv1sessionsregister) |
-| POST | `/api/v1/sessions/{session_id}/finalize` | Close a registered session | ✓ | – | [below](#post-apiv1sessionssession_idfinalize) |
+| POST | `/api/v1/sessions/register` | Record a session whose stages the client calls one by one | ✓ | ✓ | [below](#post-apiv1sessionsregister) |
+| POST | `/api/v1/sessions/{session_id}/finalize` | Close a registered session | ✓ | ✓ | [below](#post-apiv1sessionssession_idfinalize) |
 | GET | `/api/v1/sessions/{session_id}/events` | Per-stage timings and errors | ✓ | – | [below](#get-apiv1sessionssession_idevents) |
 | GET | `/api/v1/sessions/{session_id}/artifacts` | List stage outputs | ✓ | – | [below](#get-apiv1sessionssession_idartifacts) |
 | GET | `/api/v1/sessions/{session_id}/artifacts/{stage}` | Read one stage output as text | ✓ | – | [below](#get-apiv1sessionssession_idartifactsstage) |
@@ -232,7 +234,7 @@ All paths are on port `8000` unless stated otherwise. The Windows and Linux colu
 
 | Service | Platforms | Reference |
 |---|---|---|
-| Content Search (`:9011`; Linux through `:8000`) | Windows, Linux | [Content Search API](content-search/Content_search_API.md), plus [File Ingest and Retrieve](content-search/file_ingest_and_retrieve/API_GUIDE.md), [Video Preprocess](content-search/video_preprocess/API_GUIDE.md) and [VLM Serving](content-search/vlm_openvino_serving/API_GUIDE.md) for the internal services |
+| Content Search (`:9011`; Linux through `:8000`) | Windows, Linux | [Content Search API](content-search/Content_search_API.md), [Session Ingest API](content-search/session-auto-ingest/session-ingest-api.md), plus [File Ingest and Retrieve](content-search/file_ingest_and_retrieve/API_GUIDE.md), [Video Preprocess](content-search/video_preprocess/API_GUIDE.md) and [VLM Serving](content-search/vlm_openvino_serving/API_GUIDE.md) for the internal services |
 | Grading (`:9012`) | Windows | [Grading API](grading/API_GUIDE.md) |
 
 ---

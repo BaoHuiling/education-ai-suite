@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 MARKER_NAME = "chroma_import.json"
 FORGOTTEN_NAME = "chroma_import.forgotten"
+FORGOTTEN_FILTERS_NAME = "chroma_import.forgotten_filters"
 # Per-frame keys the indexer sets on top of the file's metadata.
 _FRAME_KEYS = ("video_pin_second", "video_start_second", "video_end_second")
 _EMBED_BATCH = 64
@@ -42,6 +43,24 @@ def _split_local_uri(file_path):
         return None, None
     bucket, _, key = file_path[len("local://"):].partition("/")
     return (bucket, key) if bucket and key else (None, None)
+
+
+def _matches(meta, filters):
+    """Whether `meta` matches the search API's `filter` object (lance_client._filter_sql, "or" mode)."""
+    for key, value in filters.items():
+        if key in ("timestamp_start", "timestamp_end"):
+            ts = meta.get("timestamp")
+            if not isinstance(ts, (int, float)) or (ts < value if key == "timestamp_start" else ts > value):
+                return False
+            continue
+        values = value if isinstance(value, list) else [value]
+        if not values:
+            continue
+        have = meta.get(key)
+        have = have if isinstance(have, list) else [have]
+        if not any(v in have for v in values):
+            return False
+    return True
 
 
 def read_chroma_index(sqlite_path):
@@ -104,6 +123,7 @@ class ChromaImport:
         self.legacy_dir = legacy_dir
         self.marker_path = os.path.join(marker_dir, MARKER_NAME)
         self._forgotten_path = os.path.join(marker_dir, FORGOTTEN_NAME)
+        self._forgotten_filters_path = os.path.join(marker_dir, FORGOTTEN_FILTERS_NAME)
         self._ingest_file = ingest_file
         self._file_exists = file_exists
         self._forgotten = set()
@@ -111,6 +131,12 @@ class ChromaImport:
             with open(self._forgotten_path, encoding="utf-8") as f:
                 self._forgotten = {line.strip() for line in f if line.strip()}
         except OSError:
+            pass
+        self._forgotten_filters = []
+        try:
+            with open(self._forgotten_filters_path, encoding="utf-8") as f:
+                self._forgotten_filters = [json.loads(line) for line in f if line.strip()]
+        except (OSError, ValueError):
             pass
         self._stopped = False
         self._lock = threading.Lock()
@@ -131,6 +157,20 @@ class ChromaImport:
             except OSError as e:
                 logger.warning(f"[import] Could not record deleted file {file_path}: {e}")
 
+    def forget_matching(self, filters):
+        """Like forget(), for every row whose metadata matches `filters` (delete_by_meta)."""
+        if not self.pending():
+            return
+        with self._lock:
+            if filters in self._forgotten_filters:
+                return
+            self._forgotten_filters.append(filters)
+            try:
+                with open(self._forgotten_filters_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(filters, ensure_ascii=False) + "\n")
+            except OSError as e:
+                logger.warning(f"[import] Could not record deleted filter {filters}: {e}")
+
     def cancel(self):
         """Stop and never resume (the whole index was cleared on purpose)."""
         if not self.pending():
@@ -146,9 +186,10 @@ class ChromaImport:
         except OSError as e:
             logger.warning(f"[import] Could not write {self.marker_path}: {e}")
 
-    def _skip(self, file_path):
+    def _skip(self, file_path, meta=None):
         with self._lock:
-            return self._stopped or file_path in self._forgotten
+            return (self._stopped or file_path in self._forgotten
+                    or (meta is not None and any(_matches(meta, f) for f in self._forgotten_filters)))
 
     def pending(self):
         """True if there is a legacy index that has not been imported yet."""
@@ -218,7 +259,7 @@ class ChromaImport:
             if rid in have:
                 continue
             fp = meta.get("file_path")
-            if fp and self._skip(fp):
+            if self._skip(fp, meta):
                 continue
             if isinstance(meta.get("chunk_text"), str) and meta["chunk_text"]:
                 todo.append((rid, meta))
@@ -230,7 +271,7 @@ class ChromaImport:
             if self._stopped:
                 break
             batch = [(rid, meta) for rid, meta in todo[start:start + _EMBED_BATCH]
-                     if not (meta.get("file_path") and self._skip(meta["file_path"]))]
+                     if not self._skip(meta.get("file_path"), meta)]
             if batch:
                 self.indexer.restore_documents(batch)
                 stats["documents_rows"] += len(batch)
@@ -245,7 +286,7 @@ class ChromaImport:
         return files
 
     def _import_file(self, file_path, meta, stats):
-        if self._skip(file_path) or file_path in self.indexer.visual_id_map \
+        if self._skip(file_path, meta) or file_path in self.indexer.visual_id_map \
                 or file_path in self.indexer.document_id_map:
             return
         bucket, key = _split_local_uri(file_path)

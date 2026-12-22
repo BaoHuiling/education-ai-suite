@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import Modal from './Modal';
+import SessionMetaFields from '../Inputs/SessionMetaFields';
 import '../../assets/css/UploadFilesModal.css';
 import folderIcon from '../../assets/images/folder.svg';
 import {
@@ -8,6 +9,7 @@ import {
   storeAudioDuration,
   createSession,
   registerSession,
+  finalizeSession,
   startMonitoring,
   stopMonitoring,
   BACKEND_UNAVAILABLE_MESSAGE
@@ -35,6 +37,7 @@ import {
   setHasUploadedVideoFiles,
   setMonitoringActive,
   setUploadedVideoFiles,
+  setSessionMeta,
 } from '../../redux/slices/uiSlice';
 import { resetTranscript } from '../../redux/slices/transcriptSlice';
 import { resetSummary } from '../../redux/slices/summarySlice';
@@ -61,6 +64,8 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
   const [rearVideoFullPath, setRearVideoFullPath] = useState<string>('');
   const [boardVideoFullPath, setBoardVideoFullPath] = useState<string>('');
   const [baseDirectory, setBaseDirectory] = useState(() => sessionStorage.getItem('baseDirectory') || "");
+  const [sessionName, setSessionName] = useState('');
+  const [sessionTags, setSessionTags] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   // The same fact as `loading`, kept where handleApply can trust it. `disabled`
@@ -319,6 +324,8 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
     setLoading(true);
     setError(null);
 
+    let registeredSessionId: string | null = null;
+
     try {
       setNotification(t('uploadFiles.creatingSession'));
       const sessionResponse = await createSession();
@@ -345,8 +352,11 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
           audio_path: audioFile?.name,
           video_sources: registeredVideoSources,
         },
+        { sessionName, tags: sessionTags },
       );
       dispatch(setSessionRegistered(registered));
+      if (registered) registeredSessionId = sessionId;
+      dispatch(setSessionMeta({ name: sessionName.trim(), tags: sessionTags }));
 
       try {
         // Covers the handover as a whole: the stop, the 5s settle and the start.
@@ -507,6 +517,9 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
       setError(describeError(err));
       setNotification('');
       dispatch(processingFailed());
+      if (registeredSessionId) {
+        void finalizeSession(registeredSessionId, 'failed', errorReason(err) || undefined);
+      }
       loadingRef.current = false;
       setLoading(false);
     }
@@ -518,6 +531,16 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
         <h2>{t('uploadFiles.title')}</h2>
         <hr className="modal-title-line" />
         <div className="modal-body">
+          {featureGuard.isSessionIngestEnabled() && (
+            <SessionMetaFields
+              name={sessionName}
+              tags={sessionTags}
+              onNameChange={setSessionName}
+              onTagsChange={setSessionTags}
+              disabled={loading}
+            />
+          )}
+
           {/* The base directory only reconstructs video paths on the plain web
               app; in Electron the full path is acquired automatically, so hide it. */}
           {showBaseDirectory && (

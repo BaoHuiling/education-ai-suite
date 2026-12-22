@@ -260,6 +260,48 @@
 .history-state.state-failed { background: #fdecea; color: #a93226; }
 .history-state.state-cancelled { background: #f4ecfa; color: #6c3483; }
 
+.history-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.history-ingest {
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.history-ingest.ingest-pending,
+.history-ingest.ingest-skipped { background: #eee; color: var(--color-gray-700); }
+.history-ingest.ingest-in_progress { background: #e3f0fa; color: var(--color-theme); }
+.history-ingest.ingest-ready { background: #e8f6ed; color: #1e8449; }
+.history-ingest.ingest-failed { background: #fdecea; color: #a93226; }
+
+.history-tags {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  max-width: 50%;
+  overflow: hidden;
+}
+
+.history-tag {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #eef1f5;
+  color: var(--color-gray-700);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
 .history-detail {
   padding: 10px 24px 14px 42px;
   border-bottom: 1px solid #f0f0f0;

@@ -10,6 +10,8 @@ semantics and return exact cosine distances.
 
 import numpy as np
 import pytest
+from datetime import timedelta
+from pathlib import Path
 
 from content_search.providers.lancedb_wrapper import lance_client
 from content_search.providers.lancedb_wrapper.lance_client import LanceClientWrapper
@@ -97,6 +99,15 @@ def test_filter_semantics(client, filters, mode):
     assert set(got["ids"][0]) == expected
 
 
+@pytest.mark.parametrize("filters", [f for f, m in FILTERS if m == "or"], ids=str)
+def test_get_ids_matches_filter_semantics(client, filters):
+    rows = _rows(40)
+    client.insert(rows, COLL)
+    expected = {str(r["id"]) for r in rows if _expected(r["meta"], filters)}
+    got = client.get_ids(COLL, filters)
+    assert len(got) == len(expected) and set(got) == expected
+
+
 def test_distances_are_exact_cosine_and_sorted(client):
     rows = _rows(50)
     client.insert(rows, COLL)
@@ -136,9 +147,49 @@ def test_empty_collection(client):
     assert client.query(COLL, [[0.1] * 16], {"type": "video"}, 5) == {"ids": [[]], "metadatas": [[]], "distances": [[]]}
     assert client.query_all(COLL) == []
     assert client.get(["1"], ["meta"], COLL) == []
+    assert client.get_ids(COLL, {"type": "video"}) == []
     assert client.delete(["1"], COLL) == {"delete_count": 1}
+    assert client.update_meta(["1"], COLL, {"type": "video"}) == 0
     assert client.count(COLL) == 0
     assert client.ping()
+
+
+def test_update_meta_keeps_vectors_and_refilters(client):
+    rows = _rows(6)
+    client.insert(rows, COLL)
+    changed = {rows[1]["id"], rows[2]["id"]}
+
+    assert client.update_meta(list(changed) + [999], COLL, {"session_id": "s2", "type": "doc"}, ["tags"]) == 2
+
+    got = {r["id"]: r for r in client.get([r["id"] for r in rows], ["vector"], COLL)}
+    for r in rows:
+        meta = dict(r["meta"])
+        if r["id"] in changed:
+            del meta["tags"]
+            meta.update(session_id="s2", type="doc")
+        assert got[str(r["id"])]["meta"] == meta
+        assert np.allclose(got[str(r["id"])]["vector"], r["vector"])
+    assert set(client.get_ids(COLL, {"session_id": "s2"})) == {str(i) for i in changed}
+    assert set(client.get_ids(COLL, {"type": "doc"})) == {str(i) for i in changed}
+    assert not set(client.get_ids(COLL, {"tags": ["math", "CS101"]})) & {str(i) for i in changed}
+    assert client.count(COLL) == 6
+
+
+def test_linked_keys_match_in_queries_only(client):
+    rows = _rows(4)
+    for r in rows:
+        r["meta"]["session_id"] = f"own{r['id']}"
+    client.insert(rows, COLL)
+    q = [rows[0]["vector"]]
+    linked, own = str(rows[1]["id"]), str(rows[2]["id"])
+    assert client.query(COLL, q, {"session_id": "b"}, 10)["ids"][0] == []
+
+    client.update_meta([rows[1]["id"]], COLL, {"linked_session_ids": ["b", "c"], "linked_tags": ["extra"]})
+
+    assert set(client.query(COLL, q, {"session_id": ["b", f"own{rows[2]['id']}"]}, 10)["ids"][0]) == {linked, own}
+    assert client.query(COLL, q, {"tags": "extra"}, 10)["ids"][0] == [linked]
+    assert client.query(COLL, q, {"tags": ["extra", "math"]}, 10, list_filter_mode="and")["ids"][0] == [linked]
+    assert client.get_ids(COLL, {"session_id": "b"}) == []
 
 
 def test_wrappers_share_one_handle_per_data_dir(tmp_path):
@@ -169,3 +220,126 @@ def test_maintain_builds_index_and_keeps_exact_results(client, monkeypatch):
     expected = [i for i in flat["ids"][0] if i not in (str(rows[1]["id"]), str(rows[2]["id"]))]
     assert indexed["ids"][0][:len(expected)] == expected
     assert client.count(COLL) == 598
+
+
+SESSION_KEYS = ("session_id", "session_name", "artifact", "project", "ingested_at", "source")
+BOTH_SOURCES = ["class-session", "topic-search"]
+
+
+def _artifact_key(session_id, artifact):
+    return f"local://content-search/class-sessions/{session_id}/{artifact}.txt"
+
+
+def _session_rows(session_id, name, artifact="transcript", n=3, seed=1):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for i in range(n):
+        if artifact == "topics":
+            meta = {"source": "topic-search", "session_id": session_id,
+                    "topic": f"topic {i}", "start_time": float(i), "end_time": i + 1.0}
+        else:
+            meta = {"source": "class-session", "session_id": session_id,
+                    "session_name": f"{name}_{session_id}", "project": "classroom",
+                    "artifact": artifact, "tags": [], "type": "document",
+                    "ingested_at": "2026-12-22T10:00:00+00:00",
+                    "file_path": _artifact_key(session_id, artifact), "chunk_index": i}
+        rows.append({"id": f"{session_id}:{artifact}:{seed}:{i}",
+                     "vector": rng.normal(size=16).astype(np.float32).tolist(), "meta": meta})
+    return rows
+
+
+def _replace(client, filters, rows):
+    """What a re-ingest does to the vector store: drop the old rows, add the new ones."""
+    client.delete(client.get_ids(COLL, filters), COLL)
+    client.insert(rows, COLL)
+
+
+def test_session_columns_are_added_to_an_existing_table(tmp_path, monkeypatch):
+    d = str(tmp_path / "lance")
+    legacy = _rows(10)
+    LanceClientWrapper(data_dir=d).insert(legacy, COLL)
+    monkeypatch.setattr(lance_client._SharedDB, "_registry", {})
+
+    client = LanceClientWrapper(data_dir=d)
+    rows = _session_rows("s1", "Algebra")
+    client.insert(rows, COLL)
+
+    cols = client._meta_columns(client._table(COLL))
+    assert {lance_client._col_name(k) for k in SESSION_KEYS} <= set(cols)
+    assert sorted(client.get_ids(COLL, {"session_id": "s1"})) == sorted(r["id"] for r in rows)
+    assert len(client.get_ids(COLL, {"artifact": "transcript", "project": "classroom"})) == 3
+    assert client.get_ids(COLL, {"session_name": "Algebra"}) == []
+    by_id = {r["id"]: r["meta"] for r in client.query_all(COLL)}
+    assert all(by_id[str(r["id"])] == r["meta"] for r in legacy)
+
+
+def test_reprocessing_and_resegmenting_keep_row_counts(client):
+    client.insert(_rows(10), COLL)
+    for artifact in ("transcript", "summary", "topics"):
+        client.insert(_session_rows("s1", "Algebra", artifact), COLL)
+    before = client.count(COLL)
+
+    for seed in range(2, 5):
+        for artifact in ("transcript", "summary"):
+            _replace(client, {"file_path": _artifact_key("s1", artifact)},
+                     _session_rows("s1", "Algebra", artifact, seed=seed))
+        _replace(client, {"session_id": "s1", "source": "topic-search"},
+                 _session_rows("s1", "Algebra", "topics", seed=seed))
+
+    assert client.count(COLL) == before
+    assert len(client.get_ids(COLL, {"session_id": "s1", "source": "topic-search"})) == 3
+    assert len(client.get_ids(COLL, {"session_id": "s1", "source": "class-session"})) == 6
+
+
+def test_deleting_a_session_spares_another_with_the_same_name(client):
+    for session_id in ("s1", "s2"):
+        for artifact in ("transcript", "topics"):
+            client.insert(_session_rows(session_id, "Algebra", artifact), COLL)
+    names = {m["meta"].get("session_name") for m in client.query_all(COLL)} - {None}
+    assert names == {"Algebra_s1", "Algebra_s2"}
+    s2 = sorted(client.get_ids(COLL, {"session_id": "s2"}))
+
+    client.delete(client.get_ids(COLL, {"session_id": "s1", "source": BOTH_SOURCES}), COLL)
+
+    assert client.get_ids(COLL, {"session_id": "s1"}) == []
+    assert sorted(client.get_ids(COLL, {"session_id": "s2"})) == s2 and len(s2) == 6
+
+
+def _disk_bytes(data_dir):
+    return sum(p.stat().st_size for p in Path(data_dir).rglob("*") if p.is_file())
+
+
+@pytest.mark.filterwarnings("ignore:optimize\\(cleanup_older_than=0\\):UserWarning")
+def test_maintenance_keeps_disk_bounded_under_repeated_reingest(client, monkeypatch):
+    monkeypatch.setattr(lance_client, "_CLEANUP_OLDER_THAN", timedelta(0))
+    client.insert(_rows(50), COLL)
+    client.insert(_session_rows("s1", "Algebra", n=20), COLL)
+    tbl = client._table(COLL)
+    sizes, versions = [], []
+    for seed in range(2, 12):
+        _replace(client, {"file_path": _artifact_key("s1", "transcript")},
+                 _session_rows("s1", "Algebra", n=20, seed=seed))
+        client.maintain(COLL)
+        sizes.append(_disk_bytes(client.data_dir))
+        versions.append(len(tbl.list_versions()))
+
+    assert client.count(COLL) == 70
+    assert max(versions) == versions[0]
+    assert sizes[-1] <= sizes[0] * 1.1
+
+
+def test_failed_maintenance_is_retried_next_cycle(client, monkeypatch):
+    client.insert(_rows(5), COLL)
+    shared = client._shared
+    calls = []
+
+    def locked_once(name):
+        calls.append(name)
+        if len(calls) == 1:
+            raise PermissionError("[WinError 32] The process cannot access the file")
+
+    monkeypatch.setattr(shared, "maintain", locked_once)
+    shared._maintain_dirty()
+    assert COLL in shared._dirty
+    shared._maintain_dirty()
+    assert calls == [COLL, COLL] and COLL not in shared._dirty

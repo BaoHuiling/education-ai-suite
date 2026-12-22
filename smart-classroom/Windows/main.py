@@ -50,12 +50,15 @@ async def lifespan(app: FastAPI):
     startup(app)
     from utils.session_store import SessionStore
     SessionStore.recover_after_restart()
+    from services import session_ingest_service
+    session_ingest_service.recover_after_restart()
     yield
     # Shutdown: record stages still running (VA on its daemon thread) as
     # interrupted before anything else can stall the exit. Usually a no-op by
     # now: _Server.handle_exit already did it when the stop signal arrived.
     from utils.stage_tracker import close_open_stages
     close_open_stages()
+    session_ingest_service.stop()
     # Then drain in-flight capability work and release device (GPU) memory.
     from model_manager import ModelManager
     logger.info("Shutdown: draining capabilities and releasing devices...")

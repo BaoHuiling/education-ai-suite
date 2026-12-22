@@ -504,6 +504,9 @@
     "loading": "文件加载中...",
     "retry": "重试",
     "noFiles": "暂无上传文件。",
+    "uploadedFilesTab": "文档与媒体",
+    "sessionFilesTab": "课堂会话",
+    "noSessionFiles": "暂无课堂会话文件。课堂结束后，转录和摘要会自动显示在这里。",
     "fileName": "文件名",
     "type": "类型",
     "filterByType": "按类型筛选",
@@ -678,6 +681,7 @@
     "stillIndexing": "会话 {{names}} 仍在索引中，请稍后再试。",
     "searchIncomplete": "会话 {{names}} 仍在索引中，结果可能不完整。",
     "answerIncomplete": "尚未涵盖：会话 {{names}} 仍在索引中。"
+  },
   "coursePrep": {
     "title": "课前备课",
     "loading": "正在加载…",

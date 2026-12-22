@@ -69,4 +69,8 @@ def startup(app: FastAPI) -> None:
         else:
             logger.info("Feature '%s' built (no router to mount).", feature.id)
 
+    if eff.is_enabled("content_search"):
+        from services import session_ingest_service
+        session_ingest_service.start()
+
     logger.info("Startup orchestration complete.")

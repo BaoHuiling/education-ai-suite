@@ -77,6 +77,26 @@ def _normalize_va_device(data):
     va["device"] = device
 
 
+def _validate_session_ingest(data):
+    cs = data.get("content_search") if isinstance(data, dict) else None
+    block = cs.get("session_ingest") if isinstance(cs, dict) else None
+    if block is None:
+        return
+    if not isinstance(block, dict):
+        raise ValueError("content_search.session_ingest must be a mapping.")
+    for key in ("enabled", "transcript", "summary", "defer_while_text_gen_busy", "defer_while_asr_busy"):
+        if key in block and not isinstance(block[key], bool):
+            raise ValueError(
+                f"content_search.session_ingest.{key} must be true or false, got {block[key]!r}."
+            )
+    for key, minimum in (("max_inflight", 1), ("retries", 0)):
+        value = block.get(key)
+        if key in block and (not isinstance(value, int) or isinstance(value, bool) or value < minimum):
+            raise ValueError(
+                f"content_search.session_ingest.{key} must be an integer >= {minimum}, got {value!r}."
+            )
+
+
 def load_config(path="config.yaml"):
     # Allow override via environment variable SC_CONFIG_PATH
     # Used by Flutter integration to use utils/flutter/config.yaml
@@ -90,6 +110,7 @@ def load_config(path="config.yaml"):
     data = _apply_backcompat(data)
     _validate_features(data)
     _normalize_va_device(data)
+    _validate_session_ingest(data)
     # Imported before huggingface_hub/paddlex everywhere, so their env-driven
     # download settings are still unread here.
     from utils.model_hub import apply_hub_env

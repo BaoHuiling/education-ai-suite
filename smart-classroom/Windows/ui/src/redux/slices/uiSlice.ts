@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { readCameras } from '../../services/cameraStorage';
+import type { SessionIngest } from '../../services/api';
 
 // Read once, at module load, so the stored cameras are already in place on the
 // first render and loadCameraSettingsFromStorage derives the right videoStatus.
@@ -106,6 +107,9 @@ export interface UIState {
   csHasUploads: boolean;
   csServerFilesExist: boolean;
   csTags: string[];
+  sessionName: string;
+  sessionTags: string[];
+  ingestStatusBySession: Record<string, SessionIngest>;
 }
  
 const initialState: UIState = {
@@ -172,6 +176,9 @@ const initialState: UIState = {
   csHasUploads: false,
   csServerFilesExist: false,
   csTags: [],
+  sessionName: '',
+  sessionTags: [],
+  ingestStatusBySession: {},
 };
 
 const uiSlice = createSlice({
@@ -626,6 +633,15 @@ const uiSlice = createSlice({
       state.csServerFilesExist = action.payload;
     },
 
+    setSessionMeta(state, action: PayloadAction<{ name: string; tags: string[] }>) {
+      state.sessionName = action.payload.name;
+      state.sessionTags = action.payload.tags;
+    },
+
+    setSessionIngest(state, action: PayloadAction<SessionIngest>) {
+      state.ingestStatusBySession[action.payload.session_id] = action.payload;
+    },
+
     clearSearchResults(state) {
       state.searchResults = [];
       state.showSearchResults = false;
@@ -638,6 +654,7 @@ const uiSlice = createSlice({
       const preservedAudioDevicesLoading = state.audioDevicesLoading;
       const preservedCsHasUploads = state.csHasUploads;
       const preservedCsUploadsComplete = state.csUploadsComplete;
+      const preservedIngestStatus = state.ingestStatusBySession;
       // Which cameras exist is a setting, not flow state. Preserved by hand
       // rather than left to initialState, which froze the values as they were at
       // page load and would undo anything entered since.
@@ -652,6 +669,7 @@ const uiSlice = createSlice({
       state.audioDevicesLoading = preservedAudioDevicesLoading;
       state.csHasUploads = preservedCsHasUploads;
       state.csUploadsComplete = preservedCsUploadsComplete;
+      state.ingestStatusBySession = preservedIngestStatus;
       state.audioStatus = preservedAudioDevicesLoading ? 'checking' : (preservedAudioDevices ? 'ready' : 'no-devices');
       state.contentSegmentationStatus = 'idle';
       state.contentSegmentationEnabled = false;
@@ -734,6 +752,8 @@ export const {
   setCsHasUploads,
   setCsTags,
   setCsServerFilesExist,
+  setSessionMeta,
+  setSessionIngest,
 } = uiSlice.actions;
  
 export default uiSlice.reducer;

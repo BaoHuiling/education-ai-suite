@@ -86,6 +86,10 @@ def _load_config_to_env(config_path: str = "config.yaml") -> None:
         _set("FRAME_EXTRACT_INTERVAL_SPARSE", str(ingest.get("frame_extract_interval_sparse", 90)))
         _set("DO_DETECT_AND_CROP", str(ingest.get("do_detect_and_crop", False)).lower())
         _set("INGEST_DEVICE", ingest.get("doc_embedding_device", "CPU"))
+        _set("INGEST_CPU_THREADS", ingest.get("cpu_threads", 0))
+        if str(ingest.get("doc_embedding_device", "CPU")).upper() != "CPU":
+            print("[launcher] Warning: file_ingest.doc_embedding_device is not CPU; session "
+                  "auto-ingest will then compete with text generation for the GPU.")
         _set("VISUAL_EMBEDDING_MODEL", ingest.get("visual_embedding_model", "CLIP/clip-xlm-roberta-base-vit-b-32"))
         _set("DOC_EMBEDDING_MODEL", ingest.get("doc_embedding_model", "intfloat/multilingual-e5-small"))
 
@@ -107,6 +111,8 @@ def _load_config_to_env(config_path: str = "config.yaml") -> None:
 
         # Video Summarization
         _set("VIDEO_SUMMARIZATION_ENABLED", str(cs.get("video_summarization_enabled", True)).lower())
+
+        _set("SESSION_INGEST_MAX_INFLIGHT", (cs.get("session_ingest") or {}).get("max_inflight", 1))
 
         # Q&A
         qa = cs.get("qa", {})
@@ -201,7 +207,7 @@ def _relay(name: str, pipe, log_file) -> None:
 
 def _spawn(
     name: str, cmd: List[str], cwd: Path, logs_dir: Path, procs: Dict, log_files: Dict,
-    extra_env: Optional[Dict[str, str]] = None,
+    extra_env: Optional[Dict[str, str]] = None, below_normal_priority: bool = False,
 ) -> None:
     log_path = logs_dir / name / f"{name}_{time.strftime('%Y%m%d_%H%M%S')}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -215,6 +221,7 @@ def _spawn(
         encoding="utf-8", errors="replace",
         env=_build_env(extra_env),
         start_new_session=True,
+        creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS if below_normal_priority and os.name == "nt" else 0,
     )
     procs[name] = p
 
@@ -245,6 +252,23 @@ def _check_health(host: str, port: int, path: str = "") -> bool:
 
 def _env(key: str, default: str) -> str:
     return os.environ.get(key, default)
+
+def _ingest_thread_env() -> Dict[str, str]:
+    """Cap the ingest server's native thread pools to INGEST_CPU_THREADS (<= 0 leaves them alone).
+
+    OpenVINO inference threads are capped separately, by the models themselves.
+    """
+    try:
+        threads = int(_env("INGEST_CPU_THREADS", "0"))
+    except ValueError:
+        print("[launcher] Warning: file_ingest.cpu_threads is not an integer; not capping threads.")
+        return {}
+    if threads <= 0:
+        return {}
+    return {key: str(threads) for key in (
+        "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS", "RAYON_NUM_THREADS", "LANCE_CPU_THREADS",
+    )}
 
 def _get_health_json(host: str, port: int, path: str) -> Optional[dict]:
     """GET a JSON health endpoint and return the parsed body, or None on failure."""
@@ -370,6 +394,8 @@ def main() -> None:
                     "--port", _env("INGEST_PORT", "9990")],
             "cwd": CONTENT_SEARCH_DIR,
             "health": (_env("INGEST_HOST", "127.0.0.1"), int(_env("INGEST_PORT", "9990")), "/v1/dataprep/health"),
+            "extra_env": _ingest_thread_env(),
+            "below_normal_priority": True,
             # Binds :9990 only after CLIP + the document embedding model are
             # loaded and the id maps are rebuilt from the vector DB, all at import;
             # warm starts take ~40s, a first run that downloads the models needs
@@ -405,7 +431,8 @@ def main() -> None:
                 _wait_for_main_app()
                 _gated = True
             meta = services_meta[sname]
-            _spawn(sname, meta["cmd"], meta["cwd"], logs_dir, procs, log_files, meta.get("extra_env"))
+            _spawn(sname, meta["cmd"], meta["cwd"], logs_dir, procs, log_files, meta.get("extra_env"),
+                   meta.get("below_normal_priority", False))
             time.sleep(0.5)
 
     def _terminate_all() -> None:

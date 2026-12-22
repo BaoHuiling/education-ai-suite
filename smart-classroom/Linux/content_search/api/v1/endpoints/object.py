@@ -166,6 +166,17 @@ async def delete_session_topics(session_id: SessionIdPath):
     return resp_200(data={"session_id": session_id, "vectors_deleted": deleted},
                     message="Session topics deleted")
 
+
+@router.get("/sessions/{session_id}/artifacts")
+async def session_artifact_status(session_id: SessionIdPath, db: Session = Depends(get_db)):
+    """The content hash of each transcript/summary held for a class session, and whether it is indexed."""
+    try:
+        artifacts = await session_artifact_service.artifact_status(db, session_id)
+    except Exception as e:
+        logger.error(f"Failed to read the index state of session {session_id}: {e}")
+        return resp_200(**fail_process_failed(str(e)))
+    return resp_200(data={"session_id": session_id, "artifacts": artifacts}, message="Session artifacts")
+
 @router.post("/upload-ingest")
 async def upload_file_with_ingest(
     background_tasks: BackgroundTasks,
@@ -335,7 +346,7 @@ async def download_file(request: Request, file_key: str, inline: bool = False):
 
 @router.get("/tags")
 def list_tags(db: Session = Depends(get_db)):
-    """Return all unique tags from successfully stored file assets."""
+    """Return all unique tags of stored file assets and of the class sessions attached to them."""
     rows = db.execute(text("SELECT meta FROM file_assets WHERE meta IS NOT NULL")).fetchall()
     tag_set: set[str] = set()
     for row in rows:
@@ -343,8 +354,12 @@ def list_tags(db: Session = Depends(get_db)):
         if not raw:
             continue
         meta = json.loads(raw) if isinstance(raw, str) else raw
-        tags = meta.get("tags") if isinstance(meta, dict) else None
-        if isinstance(tags, list):
+        if not isinstance(meta, dict):
+            continue
+        links = meta.get(session_artifact_service.LINKS) or {}
+        for tags in [meta.get("tags"), *(m.get("tags") for m in links.values())]:
+            if not isinstance(tags, list):
+                continue
             for t in tags:
                 if isinstance(t, str) and t.strip():
                     tag_set.add(t.strip())
@@ -391,6 +406,8 @@ async def delete_specific_task(
     ocr_text_key = (task_result or {}).get("ocr_text_key")
 
     try:
+        handed_over = bool(f_hash and f_path) and await session_artifact_service.hand_over(db, f_hash.strip(), f_path)
+
         # Strategy: Delete entire run_id directory (includes raw + derived + OCR)
         if run_id:
             import shutil
@@ -415,7 +432,7 @@ async def delete_specific_task(
         if index_path and await search_service.check_file_exists(index_path, bucket_name=f_bucket):
             await search_service.delete_file_index(index_path, bucket_name=f_bucket)
 
-        if f_hash:
+        if f_hash and not handed_over:
             db.execute(text("DELETE FROM file_assets WHERE file_hash = :h"), {"h": f_hash.strip()})
 
         db.execute(text("DELETE FROM edu_ai_tasks WHERE id = :tid"), {"tid": task_id.strip()})
@@ -554,6 +571,12 @@ async def delete_file_by_hash(
         if storage_service.file_exists(candidate):
             ocr_text_key = candidate
 
+    try:
+        handed_over = await session_artifact_service.hand_over(db, f_hash, f_path)
+    except Exception as e:
+        logger.error(f"Failed to hand {f_path} over to its class session: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to hand the file over to its class session: {e}")
+
     logger.info(f"Deleting file from LocalStorage: {f_path}")
     try:
         # Strategy: Delete entire run_id directory (includes raw + derived + OCR)
@@ -610,8 +633,10 @@ async def delete_file_by_hash(
 
     logger.info(f"Deleting metadata from file_assets: {f_hash}")
     try:
-        result = db.execute(text("DELETE FROM file_assets WHERE file_hash = :h"), {"h": f_hash})
-        if result.rowcount > 0:
+        result = db.execute(
+            text("DELETE FROM file_assets WHERE file_hash = :h AND file_path = :p"), {"h": f_hash, "p": f_path}
+        )
+        if result.rowcount > 0 or handed_over:
             deletion_results["metadata_deleted"] = True
             logger.info(f"Deleted metadata from file_assets: {f_hash}")
         else:

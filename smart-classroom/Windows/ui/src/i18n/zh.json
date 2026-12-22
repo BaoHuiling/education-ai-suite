@@ -333,7 +333,8 @@
       "csParser": "文档解析",
       "csReranker": "重排序",
       "csVideoPreprocess": "视频预处理",
-      "csQa": "问答"
+      "csQa": "问答",
+      "csSessionIngest": "课堂会话索引"
     },
     "search": "搜索设置…",
     "searchClear": "清除搜索",
@@ -717,6 +718,10 @@
         "doc_embedding_device": {
           "label": "文档嵌入设备"
         },
+        "cpu_threads": {
+          "label": "入库 CPU 线程数",
+          "help": "限制入库服务使用的 CPU 线程数，避免索引拖慢正在进行的课堂。0 表示不限制。"
+        },
         "frame_extract_interval": {
           "label": "抽帧间隔",
           "help": "上传视频每 N 帧索引一帧。"
@@ -809,6 +814,33 @@
         "retrieval_score_threshold": {
           "label": "检索分数阈值",
           "help": "分块被用作上下文所需的最低相关度（0-100）。"
+        }
+      },
+      "session_ingest": {
+        "enabled": {
+          "label": "索引课堂会话",
+          "help": "将每节课的转录和摘要加入内容搜索，供搜索和问答使用。"
+        },
+        "transcript": {
+          "label": "索引转录"
+        },
+        "summary": {
+          "label": "索引摘要"
+        },
+        "max_inflight": {
+          "label": "并发索引任务数"
+        },
+        "retries": {
+          "label": "重试次数",
+          "help": "失败后按指数退避重试的次数。"
+        },
+        "defer_while_text_gen_busy": {
+          "label": "文本生成时暂缓",
+          "help": "生成摘要或思维导图时暂不开始新的索引任务。"
+        },
+        "defer_while_asr_busy": {
+          "label": "转录时暂缓",
+          "help": "转录进行时暂不开始新的索引任务。"
         }
       }
     },
@@ -1611,6 +1643,9 @@
     "loading": "文件加载中...",
     "retry": "重试",
     "noFiles": "暂无上传文件。",
+    "uploadedFilesTab": "文档与媒体",
+    "sessionFilesTab": "课堂会话",
+    "noSessionFiles": "暂无课堂会话文件。课堂结束后，转录和摘要会自动显示在这里。",
     "fileName": "文件名",
     "type": "类型",
     "filterByType": "按类型筛选",
@@ -1619,6 +1654,7 @@
     "createdAt": "创建时间",
     "ocrPreview": "点击预览 OCR 文本",
     "removeFile": "删除文件",
+    "sessionArtifactHint": "属于某个课堂会话。请在历史记录中删除该会话以移除它。",
     "ocrPreviewTitle": "\"{{filename}}\" 纯文本预览",
     "ocrLoading": "加载中...",
     "downloadTxt": "下载 .txt",
@@ -1742,6 +1778,50 @@
     "download": "下载 {{name}}",
     "closePreview": "关闭预览"
   },
+  "sessionMeta": {
+    "name": "课堂名称",
+    "namePlaceholder": "可选 — 默认为会话 ID 和开始时间",
+    "tags": "标签",
+    "tagsPlaceholder": "输入标签后按回车",
+    "tagLimit": "最多 {{max}} 个标签",
+    "removeTag": "删除标签 {{tag}}"
+  },
+  "sessionIngest": {
+    "status": {
+      "pending": "等待索引",
+      "in_progress": "正在索引…",
+      "ready": "已索引",
+      "failed": "索引失败",
+      "skipped": "未索引"
+    },
+    "artifact": {
+      "pending": "等待中",
+      "queued": "排队中",
+      "in_progress": "正在索引…",
+      "ready": "已保存",
+      "failed": "失败",
+      "already_exists": "已存在"
+    },
+    "artifactName": {
+      "transcript": "转录",
+      "summary": "摘要"
+    },
+    "artifactHint": {
+      "pending": "{{artifact}}生成后将建立索引。",
+      "ready": "{{artifact}}已建立索引，可在搜索和问答中使用。",
+      "failed": "{{artifact}}索引失败。请点击“重试”再试一次。",
+      "failedDetail": "{{artifact}}索引失败：{{detail}}\n请点击“重试”再试一次。",
+      "already_exists": "{{artifact}}已在内容搜索中建立索引。"
+    },
+    "retry": "重试",
+    "retrying": "正在重试…",
+    "retryFailed": "重试失败：{{detail}}",
+    "filterBySession": "按会话筛选：",
+    "allSessions": "全部会话",
+    "stillIndexing": "会话 {{names}} 仍在索引中，请稍后再试。",
+    "searchIncomplete": "会话 {{names}} 仍在索引中，结果可能不完整。",
+    "answerIncomplete": "尚未涵盖：会话 {{names}} 仍在索引中。"
+  },
   "history": {
     "title": "历史记录",
 
@@ -1779,6 +1859,9 @@
     "confirmDelete": "删除这条记录及其产生的全部文件？此操作不可撤销。",
     "markFailed": "标记为失败",
     "markedByUser": "由用户标记为失败",
+    "reindex": "重新索引",
+    "deleteBusy": "该记录仍在运行或索引中，请在完成后再试。（{{detail}}）",
+    "deleteIndexFailed": "无法从内容搜索中移除该记录，已保留。（{{detail}}）",
     "prev": "上一页",
     "next": "下一页",
     "pageOf": "第 {{page}} / {{pages}} 页",

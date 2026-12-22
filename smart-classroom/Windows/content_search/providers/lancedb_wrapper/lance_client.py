@@ -58,6 +58,9 @@ _INDEX_MIN_ROWS = int(_env_float("LANCE_INDEX_MIN_ROWS", 50000))
 # With an index, re-rank refine_factor * k candidates by exact distance, so the
 # distances the reranker calibrates on stay exact and filtered recall stays 1.0.
 _REFINE_FACTOR = int(_env_float("LANCE_REFINE_FACTOR", 2))
+# Searches on these keys also match the list in the paired key: the class
+# sessions attached to an existing file (session_artifact_service) live there.
+_LINKED_KEYS = {"session_id": "linked_session_ids", "tags": "linked_tags"}
 
 
 def _col_name(key: str) -> str:
@@ -133,12 +136,13 @@ def _cond(cols, key, value, op="="):
     return f"`{name}` {op} {_lit(value)}"
 
 
-def _filter_sql(filters, cols, list_filter_mode="or"):
+def _filter_sql(filters, cols, list_filter_mode="or", linked=False):
     """LanceDB SQL for the search API's `filter` object, or None for no filter.
 
     Different keys are ANDed. timestamp_start / timestamp_end bound the
     `timestamp` field. A list value matches if any of its values matches
     (list_filter_mode "and": all of them); an empty list adds no condition.
+    With `linked`, a key in _LINKED_KEYS also matches its linked list.
     """
     conds = []
     for key, value in (filters or {}).items():
@@ -149,6 +153,9 @@ def _filter_sql(filters, cols, list_filter_mode="or"):
         if not values:
             continue
         parts = [_cond(cols, key, v) for v in values]
+        alias = _LINKED_KEYS.get(key) if linked else None
+        if alias and _col_name(alias) in cols:
+            parts = [f"({p} OR {_cond(cols, alias, v)})" for p, v in zip(parts, values)]
         joiner = " AND " if list_filter_mode == "and" else " OR "
         conds.append(parts[0] if len(parts) == 1 else "(" + joiner.join(parts) + ")")
     return " AND ".join(conds) or None
@@ -226,12 +233,16 @@ class _SharedDB:
     def _maintain_loop(self):
         while True:
             time.sleep(_MAINTAIN_INTERVAL_S)
-            names, self._dirty = self._dirty, set()
-            for name in names:
-                try:
-                    self.maintain(name)
-                except Exception as e:
-                    logger.warning(f"[lancedb] Maintenance of '{name}' failed: {e}")
+            self._maintain_dirty()
+
+    def _maintain_dirty(self):
+        names, self._dirty = self._dirty, set()
+        for name in names:
+            try:
+                self.maintain(name)
+            except Exception as e:
+                self._dirty.add(name)
+                logger.warning(f"[lancedb] Maintenance of '{name}' failed, retrying next cycle: {e}")
 
     def maintain(self, name):
         """Compact, drop deleted rows, prune old versions, build/update the index.
@@ -336,6 +347,25 @@ class LanceClientWrapper:
 
     # ---------- writes ----------
 
+    def _ensure_columns(self, collection_name, metas, dim):
+        """The table, created if needed, with a column for every filterable key of `metas`."""
+        tbl = self._table(collection_name)
+        new_types = self._infer_types(metas)
+        if tbl is None:
+            fields = [pa.field("id", pa.string()),
+                      pa.field("vector", pa.list_(pa.float32(), dim)),
+                      pa.field("meta_json", pa.string())]
+            fields += [pa.field(cn, t) for cn, (_, t) in new_types.items()]
+            tbl = self._db.create_table(collection_name, schema=pa.schema(fields))
+            self._shared.tables[collection_name] = tbl
+            self._shared.indexed[collection_name] = False
+        else:
+            existing = self._meta_columns(tbl)
+            missing = [pa.field(cn, t) for cn, (_, t) in new_types.items() if cn not in existing]
+            if missing:
+                tbl.add_columns(missing)
+        return tbl
+
     def insert(self, data: list, collection_name):
         self.load_collection(collection_name)
         if not data:
@@ -345,22 +375,7 @@ class LanceClientWrapper:
         metas = [item["meta"] for item in data]
 
         with self._write_lock:
-            tbl = self._table(collection_name)
-            new_types = self._infer_types(metas)
-            if tbl is None:
-                dim = len(vectors[0])
-                fields = [pa.field("id", pa.string()),
-                          pa.field("vector", pa.list_(pa.float32(), dim)),
-                          pa.field("meta_json", pa.string())]
-                fields += [pa.field(cn, t) for cn, (_, t) in new_types.items()]
-                tbl = self._db.create_table(collection_name, schema=pa.schema(fields))
-                self._shared.tables[collection_name] = tbl
-                self._shared.indexed[collection_name] = False
-            else:
-                existing = self._meta_columns(tbl)
-                missing = [pa.field(cn, t) for cn, (_, t) in new_types.items() if cn not in existing]
-                if missing:
-                    tbl.add_columns(missing)
+            tbl = self._ensure_columns(collection_name, metas, len(vectors[0]))
             col_types = self._meta_columns(tbl)
 
             for start in range(0, len(ids), _MAX_BATCH_SIZE):
@@ -368,6 +383,29 @@ class LanceClientWrapper:
                 tbl.add(self._rows(ids[start:end], vectors[start:end], metas[start:end], col_types))
         self._shared.mark_dirty(collection_name)
         return {"insert_count": len(ids)}
+
+    def update_meta(self, ids: list, collection_name: str, changes: dict, remove=()) -> int:
+        """Drop the `remove` keys from, then merge `changes` into, the metadata of rows `ids`.
+
+        Vectors are kept. Returns how many rows were found and updated.
+        """
+        self.load_collection(collection_name)
+        if self._table(collection_name) is None or not ids:
+            return 0
+        with self._write_lock:
+            rows = self.get(ids, ["vector"], collection_name)
+            if not rows:
+                return 0
+            metas = [{**{k: v for k, v in r["meta"].items() if k not in remove}, **changes} for r in rows]
+            tbl = self._ensure_columns(collection_name, metas, len(rows[0]["vector"]))
+            col_types = self._meta_columns(tbl)
+            for start in range(0, len(rows), _MAX_BATCH_SIZE):
+                end = start + _MAX_BATCH_SIZE
+                batch = self._rows([r["id"] for r in rows[start:end]], [r["vector"] for r in rows[start:end]],
+                                   metas[start:end], col_types)
+                tbl.merge_insert("id").when_matched_update_all().execute(batch)
+        self._shared.mark_dirty(collection_name)
+        return len(rows)
 
     def delete(self, ids: list, collection_name: str):
         self.load_collection(collection_name)
@@ -400,6 +438,21 @@ class LanceClientWrapper:
                 results.append(item)
         return results
 
+    def get_ids(self, collection_name: str, filters: dict) -> list:
+        """IDs of every row whose metadata matches `filters` (same syntax as query())."""
+        self.load_collection(collection_name)
+        tbl = self._table(collection_name)
+        if tbl is None:
+            return []
+        sql = _filter_sql(filters, self._meta_columns(tbl))
+        count = tbl.count_rows(sql)
+        if count == 0:
+            return []
+        s = tbl.search()
+        if sql:
+            s = s.where(sql)
+        return [r["id"] for r in s.select(["id"]).limit(count).to_list()]
+
     def query(self, collection_name: str, query_embeddings: list, filters: dict = None, n_results: int = 5,
               list_filter_mode: str = "or"):
         self.load_collection(collection_name)
@@ -408,7 +461,7 @@ class LanceClientWrapper:
             query_embeddings = [query_embeddings]
         out = {"ids": [], "metadatas": [], "distances": []}
         tbl = self._table(collection_name)
-        sql = _filter_sql(filters, self._meta_columns(tbl), list_filter_mode) if tbl is not None else None
+        sql = _filter_sql(filters, self._meta_columns(tbl), list_filter_mode, linked=True) if tbl is not None else None
         refine = _REFINE_FACTOR if self._shared.indexed.get(collection_name) else None
         for q in query_embeddings:
             if tbl is None:

@@ -45,6 +45,12 @@ def _close(session_id, stage) -> tuple | None:
     return started or (None, None)
 
 
+def is_stage_open(stage) -> bool:
+    """True while `stage` is running for any session."""
+    with _OPEN_LOCK:
+        return any(open_stage == stage for _, open_stage in _OPEN)
+
+
 def _store_stage(session_id, stage, status) -> None:
     """Mirror the stage transition onto the session row."""
     if stage in SIDE_STAGES:
@@ -56,6 +62,15 @@ def _store_stage(session_id, stage, status) -> None:
             f"[stage] {session_id} {stage}: failed to record '{status}' in the session store",
             exc_info=True,
         )
+
+
+def on_stage_done(session_id, stage) -> None:
+    """Runs once a stage has finished successfully; never fails the stage."""
+    try:
+        from services import session_ingest_service
+        session_ingest_service.on_stage_done(session_id, stage)
+    except Exception:
+        logger.warning(f"[stage] {session_id} {stage}: on_stage_done hook failed", exc_info=True)
 
 
 class StageHandle:
@@ -133,6 +148,8 @@ def _finish(session_id, stage, status, exc) -> None:
                 f"({type(exc).__name__})"
             )
     _store_stage(session_id, stage, status)
+    if status == "done":
+        on_stage_done(session_id, stage)
 
 
 def stage_started(session_id, stage) -> None:
@@ -164,6 +181,8 @@ def stage_finished(session_id, stage, status, error_class=None, error_detail=Non
         + (f" in {duration}s" if duration is not None else "")
     )
     _store_stage(session_id, stage, status)
+    if status == "done":
+        on_stage_done(session_id, stage)
 
 
 SHUTDOWN_REASON = "application shut down while the stage was running"

@@ -5,12 +5,16 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../assets/css/History.css';
 import { useTitleBarTheme } from '../../hooks/useTitleBarTheme';
+import { useFeatureConfig } from '../../hooks/useFeatureConfig';
+import { ingestStatusKey } from '../../hooks/useSessionIngestStatus';
 import {
   deleteSession,
   finalizeSession,
   getSessionEvents,
+  HttpStatusError,
   listSessionArtifacts,
   listSessions,
+  reingestSession,
   type SessionArtifact,
   type SessionSummary,
   type StageEvent,
@@ -65,6 +69,8 @@ const HistoryPanel: React.FC<HistoryPanelProps> = ({ isOpen, onClose }) => {
   // The panel sits below the caption strip, so what covers it is the dim
   // backdrop rather than the panel's own white sheet.
   useTitleBarTheme(isOpen, 'dimmed');
+  const { guard } = useFeatureConfig();
+  const ingestEnabled = guard.isSessionIngestEnabled();
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -163,6 +169,17 @@ const HistoryPanel: React.FC<HistoryPanelProps> = ({ isOpen, onClose }) => {
     }
   };
 
+  const describeDeleteError = (e: unknown): string => {
+    const detail = e instanceof Error ? e.message : String(e);
+    if (e instanceof HttpStatusError && e.status === 409) {
+      return t('history.deleteBusy', 'This session is still running or being indexed. Try again once it finishes. ({{detail}})', { detail });
+    }
+    if (e instanceof HttpStatusError && e.status === 503) {
+      return t('history.deleteIndexFailed', 'The session could not be removed from Content Search, so it was kept. ({{detail}})', { detail });
+    }
+    return detail;
+  };
+
   const handleDelete = (session: SessionSummary) => {
     const ok = window.confirm(
       t(
@@ -170,8 +187,17 @@ const HistoryPanel: React.FC<HistoryPanelProps> = ({ isOpen, onClose }) => {
         'Delete this session and every file it produced? This cannot be undone.',
       ),
     );
-    if (ok) void withBusy(session.session_id, () => deleteSession(session.session_id));
+    if (ok) {
+      void withBusy(session.session_id, () =>
+        deleteSession(session.session_id).catch((e: unknown) => {
+          throw new Error(describeDeleteError(e));
+        }),
+      );
+    }
   };
+
+  const handleReindex = (session: SessionSummary) =>
+    void withBusy(session.session_id, () => reingestSession(session.session_id));
 
   // The escape hatch for a row the browser never got to close out — a crash, or
   // a beacon that did not land. Everything else settles on its own.
@@ -225,6 +251,9 @@ const HistoryPanel: React.FC<HistoryPanelProps> = ({ isOpen, onClose }) => {
           {sessions.map((session) => {
             const expanded = expandedId === session.session_id;
             const busy = busyId === session.session_id;
+            const ingestStatus = ingestEnabled ? session.ingest_status : null;
+            const canReindex =
+              !!ingestStatus && session.state !== 'running' && (ingestStatus === 'failed' || ingestStatus === 'pending');
             return (
               <div key={session.session_id} className="history-item">
                 <div
@@ -234,10 +263,29 @@ const HistoryPanel: React.FC<HistoryPanelProps> = ({ isOpen, onClose }) => {
                   <div className="history-row-top">
                     <span className="history-caret">{expanded ? '▾' : '▸'}</span>
                     <span className="history-time">{formatTimestamp(session.started_at)}</span>
+                    {session.session_name && (
+                      <span className="history-name" title={session.session_name}>
+                        {session.session_name}
+                      </span>
+                    )}
                     <span className={`history-state state-${session.state ?? 'pending'}`}>
                       {t(STATE_LABELS[session.state ?? 'pending'] ?? '', session.state ?? '—')}
                     </span>
+                    {ingestStatus && (
+                      <span className={`history-ingest ingest-${ingestStatus}`}>
+                        {t(ingestStatusKey(ingestStatus))}
+                      </span>
+                    )}
                     <span className="history-actions" onClick={(e) => e.stopPropagation()}>
+                      {canReindex && (
+                        <button
+                          className="history-btn"
+                          disabled={busy}
+                          onClick={() => handleReindex(session)}
+                        >
+                          {t('history.reindex', 'Re-index')}
+                        </button>
+                      )}
                       {session.state === 'running' && (
                         <button
                           className="history-btn"
@@ -260,6 +308,15 @@ const HistoryPanel: React.FC<HistoryPanelProps> = ({ isOpen, onClose }) => {
                   </div>
 
                   <div className="history-row-meta">
+                    {(session.tags?.length ?? 0) > 0 && (
+                      <span className="history-tags">
+                        {session.tags!.map((tag) => (
+                          <span key={tag} className="history-tag" title={tag}>
+                            {tag}
+                          </span>
+                        ))}
+                      </span>
+                    )}
                     <span className="history-sources" title={describeSources(session.sources)}>
                       {describeSources(session.sources)}
                     </span>

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import "../../assets/css/FileManager.css";
 import handwrittenIcon from "../../assets/images/handwritten_preview.svg";
+import infoIcon from "../../assets/images/info-icon.svg";
 import { csGetFilesList, csDownloadText, getOcrDownloadUrl, mimeToShortType } from "../../services/api";
 import OcrPreviewModal from "../Modals/OcrPreviewModal";
 import RemoveConfirmationModal from "../common/RemoveConfirmationModal";
@@ -24,6 +25,8 @@ interface FileEntry {
   created_at: string;
   task_id?: string;
   ocr_text_key?: string;
+  session_id?: string;
+  label?: string;
 }
 
 interface FileListResponse {
@@ -38,6 +41,8 @@ interface FileListResponse {
 interface FileManagerProps {
   onBack: () => void;
 }
+
+type FileTab = "uploads" | "sessions";
 
 function formatDate(dateStr: string): string {
   const date = new Date(dateStr);
@@ -63,6 +68,7 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [removingHash, setRemovingHash] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<FileTab>("uploads");
 
   const [ocrPreview, setOcrPreview] = useState<{
     isOpen: boolean;
@@ -224,15 +230,33 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
     fileRemoval.requestRemoval(file.task_id, file.file_name);
   }, [fileRemoval, t]);
 
+  const sessionFileCount = useMemo(() => files.filter((f) => f.session_id).length, [files]);
+
+  const tabFiles = useMemo(
+    () => files.filter((f) => Boolean(f.session_id) === (activeTab === "sessions")),
+    [files, activeTab],
+  );
+
+  const switchTab = (tab: FileTab) => {
+    setActiveTab(tab);
+    setTypeFilters(new Set());
+    setShowTypeFilter(false);
+  };
+
+  const tabs: { id: FileTab; label: string; count: number }[] = [
+    { id: "uploads", label: t("fileManager.uploadedFilesTab"), count: files.length - sessionFileCount },
+    { id: "sessions", label: t("fileManager.sessionFilesTab"), count: sessionFileCount },
+  ];
+
   // Get unique file types for filter dropdown
   const uniqueTypes = useMemo(() => {
     const types = new Set<string>();
-    files.forEach((f) => {
+    tabFiles.forEach((f) => {
       const type = mimeToShortType(f.content_type);
       types.add(type);
     });
     return Array.from(types).sort();
-  }, [files]);
+  }, [tabFiles]);
 
   // Toggle a type filter checkbox
   const toggleTypeFilter = (type: string) => {
@@ -255,7 +279,7 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
 
   // Filter and sort files
   const filteredAndSortedFiles = useMemo(() => {
-    let result = [...files];
+    let result = [...tabFiles];
 
     // Apply type filter (if any types selected, show only those)
     if (typeFilters.size > 0) {
@@ -279,7 +303,7 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
     }
 
     return result;
-  }, [files, typeFilters, sortColumn, sortDirection]);
+  }, [tabFiles, typeFilters, sortColumn, sortDirection]);
 
   // Toggle sort on a column
   const handleSort = (column: "size" | "created") => {
@@ -306,11 +330,26 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
           </button>
           <span className="fm-title">
             {t("fileManager.totalFiles")} {filteredAndSortedFiles.length}
-            {typeFilters.size > 0 && ` ${t("fileManager.ofTotal", { total: files.length })}`}
+            {typeFilters.size > 0 && ` ${t("fileManager.ofTotal", { total: tabFiles.length })}`}
           </span>
           <button className="fm-refresh-btn" onClick={fetchFiles} disabled={loading}>
             {t("fileManager.refresh")}
           </button>
+        </div>
+
+        <div className="fm-tabs" role="tablist">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              className={`fm-tab${activeTab === tab.id ? " fm-tab--active" : ""}`}
+              onClick={() => switchTab(tab.id)}
+            >
+              {tab.label}
+              {!loading && <span className="fm-tab-count">{tab.count}</span>}
+            </button>
+          ))}
         </div>
 
         {loading && (
@@ -327,13 +366,13 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
           </div>
         )}
 
-        {!loading && !error && files.length === 0 && (
+        {!loading && !error && tabFiles.length === 0 && (
           <div className="fm-empty">
-            {t("fileManager.noFiles")}
+            {t(activeTab === "sessions" ? "fileManager.noSessionFiles" : "fileManager.noFiles")}
           </div>
         )}
 
-        {!loading && !error && files.length > 0 && (
+        {!loading && !error && tabFiles.length > 0 && (
           <div className="fm-file-list">
             <table className="fm-file-table">
               <thead>
@@ -400,8 +439,8 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
                     <tr key={file.file_hash}>
                       <td>
                         <div className="fm-file-info">
-                          <span className="fm-file-name" title={file.file_name}>
-                            <span className="fm-file-name-text">{file.file_name}</span>
+                          <span className="fm-file-name" title={file.label ?? file.file_name}>
+                            <span className="fm-file-name-text">{file.label ?? file.file_name}</span>
                             {file.ocr_text_key && (
                               <img
                                 src={handwrittenIcon}
@@ -438,14 +477,23 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
                       <td>{formatSize(file.size_bytes)}</td>
                       <td className="fm-created-at">{formatDate(file.created_at)}</td>
                       <td className="fm-col-remove">
-                        <button
-                          className="fm-remove-btn"
-                          disabled={removingHash === file.file_hash || fileRemoval.isRemoving}
-                          onClick={() => handleRemoveClick(file)}
-                          title={t("fileManager.removeFile")}
-                        >
-                          {removingHash === file.file_hash ? "..." : "🗑"}
-                        </button>
+                        {file.session_id ? (
+                          <img
+                            src={infoIcon}
+                            alt=""
+                            className="fm-session-hint"
+                            title={t("fileManager.sessionArtifactHint")}
+                          />
+                        ) : (
+                          <button
+                            className="fm-remove-btn"
+                            disabled={removingHash === file.file_hash || fileRemoval.isRemoving}
+                            onClick={() => handleRemoveClick(file)}
+                            title={t("fileManager.removeFile")}
+                          >
+                            {removingHash === file.file_hash ? "..." : "🗑"}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

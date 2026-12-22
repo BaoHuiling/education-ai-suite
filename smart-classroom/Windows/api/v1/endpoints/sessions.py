@@ -9,9 +9,11 @@ from api.v1.schemas.session import (
     DeleteResponse,
     FinalizeRequest,
     FinalizeResponse,
+    IngestStatusResponse,
     ProcessResponse,
     RegisterRequest,
     RegisterResponse,
+    ReingestResponse,
     SessionListResponse,
     StageEventsResponse,
     StatusResponse,
@@ -21,6 +23,8 @@ from services import session_service
 from services.session_service import (
     ArtifactNotFound,
     ConcurrencyLimitError,
+    IndexCleanupError,
+    IngestUnavailable,
     SessionNotCancellable,
     SessionNotFound,
     SessionNotRunning,
@@ -35,9 +39,11 @@ router = APIRouter()
 def list_sessions(
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
+    ingested_only: bool = False,
 ):
-    """Newest first. Omit `limit` for the whole table."""
-    return session_service.list_sessions(limit=limit, offset=offset)
+    """Newest first. Omit `limit` for the whole table. `ingested_only` keeps
+    sessions with ingest records (the QA/Search session picker)."""
+    return session_service.list_sessions(limit=limit, offset=offset, ingested_only=ingested_only)
 
 
 @router.get("/running", response_model=SessionListResponse)
@@ -82,6 +88,24 @@ def get_session_progress(session_id: str):
         raise HTTPException(status_code=404, detail=str(e))
 
 
+@router.get("/{session_id}/ingest", response_model=IngestStatusResponse)
+def get_session_ingest(session_id: str):
+    try:
+        return session_service.get_ingest(session_id)
+    except SessionNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/{session_id}/reingest", response_model=ReingestResponse)
+def reingest_session(session_id: str):
+    try:
+        return session_service.reingest_session(session_id)
+    except SessionNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except IngestUnavailable as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
 @router.get("/{session_id}/events", response_model=StageEventsResponse)
 def get_session_events(session_id: str):
     """Per-stage timings, for the history detail view."""
@@ -123,6 +147,8 @@ def delete_session(session_id: str):
         raise HTTPException(status_code=404, detail=str(e))
     except SessionRunning as e:
         raise HTTPException(status_code=409, detail=str(e))
+    except IndexCleanupError as e:
+        raise HTTPException(status_code=503, detail=str(e))
 
 
 @router.post("/{session_id}/cancel", response_model=CancelResponse)

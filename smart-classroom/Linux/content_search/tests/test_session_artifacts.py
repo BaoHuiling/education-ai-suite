@@ -39,6 +39,9 @@ class _FakeStorage:
     def put_bytes(self, key, data, content_type="application/octet-stream"):
         self.files[key] = data
 
+    async def get_file_content(self, key, bucket_name=None):
+        return self.files[key]
+
     def file_exists(self, key):
         return key in self.files
 
@@ -58,9 +61,23 @@ class _FakeSearch:
         self.index_deletes = []
         self.meta_deletes = []
         self.meta_removed = []
+        self.meta_updates = []
 
     async def check_file_exists(self, key, bucket_name=None):
         return key in self.indexed
+
+    async def is_indexed(self, key, bucket_name=None):
+        return key in self.indexed
+
+    async def update_meta(self, key, bucket_name=None, meta=None, remove=None, new_file_path=None,
+                          new_bucket_name=None):
+        self.meta_updates.append({"key": key, "meta": meta, "remove": remove, "new_file_path": new_file_path})
+        if key not in self.indexed:
+            return {"updated": 0}
+        if new_file_path:
+            self.indexed.discard(key)
+            self.indexed.add(new_file_path)
+        return {"updated": 2}
 
     async def delete_file_index(self, key, bucket_name=None):
         self.indexed.discard(key)
@@ -109,6 +126,18 @@ def _assets(db, key=KEY):
     return db.query(FileAsset).filter(FileAsset.file_path == key).all()
 
 
+def _indexed(db, search, text="Teacher: hello\n", session_id=SID, **kwargs):
+    """Ingest an artifact and let its task finish, as if the ingest server had indexed it."""
+    result, _ = _ingest(db, text=text, session_id=session_id, **kwargs)
+    _finish(db, result["task_id"])
+    search.indexed.add(sas.object_key(session_id, kwargs.get("artifact", "transcript")))
+    return result
+
+
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def test_new_artifact_is_stored_recorded_and_queued(db, fakes):
     storage, search = fakes
     result, bg = _ingest(db, meta={"session_name": "Algebra", "tags": ["math"], "empty": [], "gone": None,
@@ -143,6 +172,19 @@ def test_unchanged_artifact_already_exists(db, fakes):
     assert db.query(AITask).count() == 1
 
 
+def test_own_artifact_that_lost_its_index_is_indexed_again(db, fakes):
+    storage, _ = fakes
+    first, _ = _ingest(db)
+    _finish(db, first["task_id"])
+
+    result, bg = _ingest(db)
+
+    assert result["status"] == "QUEUED" and result["task_id"] != first["task_id"] and len(bg.tasks) == 1
+    [asset] = _assets(db)
+    assert asset.file_hash == _sha(b"Teacher: hello\n")
+    assert storage.files[KEY] == b"Teacher: hello\n"
+
+
 def _finish(db, task_id):
     task_crud.update_task_status(db, task_id, TaskStatus.COMPLETED)
 
@@ -161,37 +203,166 @@ def test_changed_artifact_replaces_index_and_asset(db, fakes):
     assert asset.size_bytes == 2 and asset.file_hash == db.get(AITask, second["task_id"]).payload["file_hash"]
 
 
-def test_identical_text_in_another_session_already_exists(db, fakes):
+def test_identical_text_in_another_session_is_attached_to_it(db, fakes):
+    storage, search = fakes
+    _indexed(db, search, session_id="s-one")
+    result, bg = _ingest(db, session_id="s-two", meta={"session_name": "Two", "tags": ["t2"]})
+
+    owner_key = "class-sessions/s-one/transcript.txt"
+    assert result["status"] == "COMPLETED" and result["linked_to"] == owner_key
+    assert bg.tasks == [] and "class-sessions/s-two/transcript.txt" not in storage.files
+    [owner] = db.query(FileAsset).all()
+    link = owner.meta["linked_sessions"]["class-sessions/s-two/transcript.txt"]
+    assert (link["session_id"], link["session_name"], link["tags"]) == ("s-two", "Two", ["t2"])
+    assert search.meta_updates == [{"key": owner_key, "remove": None, "new_file_path": None,
+                                    "meta": {"linked_session_ids": ["s-two"], "linked_tags": ["t2"]}}]
+    task = db.get(AITask, result["task_id"])
+    assert task.task_type == "session_artifact_ingest" and "file_hash" not in task.payload
+    assert (task.payload["session_id"], task.payload["linked_to"]) == ("s-two", owner_key)
+    assert sas.pending_sessions(db) == []
+
+
+def test_attaching_again_keeps_one_link_and_new_text_takes_it_off(db, fakes):
+    _, search = fakes
+    _indexed(db, search, session_id="s-one")
+    _ingest(db, session_id="s-two")
+    _ingest(db, session_id="s-two", meta={"tags": ["later"]})
+    [owner] = db.query(FileAsset).all()
+    assert list(owner.meta["linked_sessions"]) == ["class-sessions/s-two/transcript.txt"]
+    assert search.meta_updates[-1]["meta"]["linked_tags"] == ["later"]
+
+    result, bg = _ingest(db, text="new text", session_id="s-two")
+    assert result["status"] == "QUEUED" and len(bg.tasks) == 1
+    db.refresh(owner)
+    assert "linked_sessions" not in owner.meta
+    assert search.meta_updates[-1]["meta"] == {"linked_session_ids": [], "linked_tags": []}
+
+
+def test_attaching_waits_for_the_identical_file_to_be_indexed(db, fakes):
+    _ingest(db, session_id="s-one")
+    with pytest.raises(sas.SessionBusy):
+        _ingest(db, session_id="s-two")
+    [owner] = db.query(FileAsset).all()
+    assert "linked_sessions" not in owner.meta
+
+
+def test_identical_file_that_is_not_indexed_is_taken_over(db, fakes):
+    storage, search = fakes
+    two_key = "class-sessions/s-two/transcript.txt"
     first, _ = _ingest(db, session_id="s-one")
+    _finish(db, first["task_id"])
+
     result, bg = _ingest(db, session_id="s-two")
-    assert result["code"] == 40901 and result["data"]["task_id"] == first["task_id"]
-    assert bg.tasks == [] and db.query(FileAsset).count() == 1
+
+    assert result["status"] == "QUEUED" and len(bg.tasks) == 1
+    [asset] = db.query(FileAsset).all()
+    assert (asset.file_path, asset.meta["session_id"]) == (two_key, "s-two")
+    assert "linked_sessions" not in asset.meta
+    assert storage.files == {two_key: b"Teacher: hello\n"}
+    assert search.index_deletes == ["class-sessions/s-one/transcript.txt"]
+    assert [t.id for t in db.query(AITask).all()] == [result["task_id"]]
 
 
-def test_artifact_matching_an_uploaded_file_already_exists(db, fakes):
-    file_hash = hashlib.sha256(b"Teacher: hello\n").hexdigest()
-    upload = task_crud.create_task(db, "file_search", {"file_hash": file_hash}, status=TaskStatus.COMPLETED)
-    db.add(FileAsset(file_hash=file_hash, file_name="notes.txt", file_path="runs/r1/notes.txt",
-                     bucket_name="content-search"))
+def test_upload_stored_without_indexing_is_taken_over_with_its_attached_sessions(db, fakes):
+    storage, search = fakes
+    upload_key, file_hash = "uploads/notes.txt", _sha(b"Teacher: hello\n")
+    task_crud.create_task(db, "file_search", {"file_hash": file_hash, "file_key": upload_key},
+                          status=TaskStatus.COMPLETED)
+    other = {"session_id": "s-x", "artifact": "transcript", "tags": ["x"]}
+    db.add(FileAsset(file_hash=file_hash, file_name="notes.txt", file_path=upload_key, bucket_name="content-search",
+                     meta={"tags": ["notes"], "linked_sessions": {"class-sessions/s-x/transcript.txt": other}}))
     db.commit()
+    storage.files[upload_key] = b"Teacher: hello\n"
 
     result, bg = _ingest(db)
-    assert result["code"] == 40901 and result["data"]["task_id"] == upload.id
+
+    assert result["status"] == "QUEUED" and len(bg.tasks) == 1
+    [asset] = db.query(FileAsset).all()
+    assert (asset.file_path, asset.meta["session_id"], asset.meta["tags"]) == (KEY, SID, ["math"])
+    assert asset.meta["linked_sessions"] == {"class-sessions/s-x/transcript.txt": other}
+    meta = db.get(AITask, result["task_id"]).payload["meta"]
+    assert (meta["linked_session_ids"], meta["linked_tags"]) == (["s-x"], ["x"])
+    assert "linked_sessions" not in meta
+    assert storage.files == {KEY: b"Teacher: hello\n"}
+    assert search.index_deletes == [upload_key]
+    assert db.query(AITask).count() == 1
+
+
+def test_artifact_matching_an_uploaded_file_is_attached_to_it(db, fakes):
+    _, search = fakes
+    file_hash = _sha(b"Teacher: hello\n")
+    task_crud.create_task(db, "file_search", {"file_hash": file_hash}, status=TaskStatus.COMPLETED)
+    db.add(FileAsset(file_hash=file_hash, file_name="notes.txt", file_path="runs/r1/notes.txt",
+                     bucket_name="content-search", meta={"tags": ["notes"]}))
+    db.commit()
+    search.indexed.add("runs/r1/notes.txt")
+
+    result, bg = _ingest(db)
+    assert result["linked_to"] == "runs/r1/notes.txt"
     assert bg.tasks == [] and _assets(db) == []
 
 
 def test_rerun_duplicating_another_session_drops_its_old_index(db, fakes):
     storage, search = fakes
-    other, _ = _ingest(db, text="shared", session_id="other")
-    mine, _ = _ingest(db, text="v1")
-    for r in (other, mine):
-        _finish(db, r["task_id"])
-    search.indexed.add(KEY)
+    _indexed(db, search, text="shared", session_id="other")
+    _indexed(db, search, text="v1")
 
     result, _ = _ingest(db, text="shared")
-    assert result["code"] == 40901 and result["data"]["task_id"] == other["task_id"]
+    assert result["linked_to"] == "class-sessions/other/transcript.txt"
     assert search.index_deletes == [KEY] and KEY not in storage.files
     assert _assets(db) == []
+
+
+def test_deleting_the_owner_hands_its_index_to_an_attached_session(db, fakes):
+    storage, search = fakes
+    one_key, two_key = "class-sessions/s-one/transcript.txt", "class-sessions/s-two/transcript.txt"
+    _indexed(db, search, session_id="s-one", meta={"session_name": "One", "tags": ["t1"]})
+    _ingest(db, session_id="s-two", meta={"session_name": "Two", "tags": ["t2"]})
+    _ingest(db, session_id="s-three", meta={"session_name": "Three", "tags": ["t3"]})
+
+    result = asyncio.run(sas.delete_session(db, "s-one"))
+
+    assert (result["assets_handed_over"], result["assets_deleted"]) == (1, 0)
+    move = search.meta_updates[-1]
+    assert (move["key"], move["new_file_path"]) == (one_key, two_key)
+    assert move["meta"]["session_id"] == "s-two" and move["meta"]["file_name"] == "transcript.txt"
+    assert (move["meta"]["linked_session_ids"], move["meta"]["linked_tags"]) == (["s-three"], ["t3"])
+    assert "session_name" in move["remove"] and "linked_sessions" not in move["remove"]
+    assert storage.files[two_key] == b"Teacher: hello\n" and one_key not in storage.files
+    [asset] = db.query(FileAsset).all()
+    assert (asset.file_path, asset.meta["session_id"], asset.meta["session_name"]) == (two_key, "s-two", "Two")
+    assert list(asset.meta["linked_sessions"]) == ["class-sessions/s-three/transcript.txt"]
+    assert search.indexed == {two_key}
+    assert search.meta_deletes == [{"session_id": "s-one", "source": ["class-session", "topic-search"]}]
+
+
+def test_deleting_an_attached_session_only_takes_it_off_the_file(db, fakes):
+    _, search = fakes
+    _indexed(db, search, session_id="s-one")
+    _ingest(db, session_id="s-two")
+
+    result = asyncio.run(sas.delete_session(db, "s-two"))
+
+    assert (result["links_removed"], result["tasks_deleted"], result["assets_deleted"]) == (1, 1, 0)
+    [owner] = db.query(FileAsset).all()
+    assert owner.file_path == "class-sessions/s-one/transcript.txt" and "linked_sessions" not in owner.meta
+    assert search.meta_updates[-1]["meta"] == {"linked_session_ids": [], "linked_tags": []}
+    assert search.indexed == {"class-sessions/s-one/transcript.txt"}
+
+
+def test_reprocessing_the_owner_with_new_text_hands_the_old_index_over(db, fakes):
+    storage, search = fakes
+    one_key, two_key = "class-sessions/s-one/transcript.txt", "class-sessions/s-two/transcript.txt"
+    _indexed(db, search, text="shared", session_id="s-one")
+    _ingest(db, text="shared", session_id="s-two")
+
+    result, bg = _ingest(db, text="new", session_id="s-one")
+
+    assert result["status"] == "QUEUED" and len(bg.tasks) == 1
+    hashes = {a.file_path: a.file_hash for a in db.query(FileAsset).all()}
+    assert hashes == {one_key: _sha(b"new"), two_key: _sha(b"shared")}
+    assert (storage.files[one_key], storage.files[two_key]) == (b"new", b"shared")
+    assert search.indexed == {two_key}
 
 
 def test_interrupted_ingest_of_the_same_content_does_not_block_a_new_one(db, fakes):
@@ -244,7 +415,7 @@ def test_delete_session_removes_everything_of_that_session_only(db, fakes):
 
     assert search.meta_deletes == [{"session_id": SID, "source": ["class-session", "topic-search"]}]
     assert result == {"session_id": SID, "vectors_deleted": 3, "files_deleted": 1,
-                      "assets_deleted": 1, "tasks_deleted": 2}
+                      "assets_deleted": 1, "tasks_deleted": 2, "assets_handed_over": 0, "links_removed": 0}
     assert KEY not in storage.files and "class-sessions/other/transcript.txt" in storage.files
     assert [a.file_path for a in db.query(FileAsset).all()] == ["class-sessions/other/transcript.txt"]
     assert db.query(AITask).count() == 2
@@ -305,7 +476,7 @@ def test_ingest_endpoint_validates_input(client):
     url = "/api/v1/object/ingest-session-artifact"
     ok = {"session_id": SID, "artifact": "summary", "text": "# Summary", "meta": {}}
     assert client.post(url, json=ok).json()["code"] == 20000
-    assert client.post(url, json={**ok, "session_id": "other"}).json()["code"] == 40901
+    assert client.post(url, json={**ok, "session_id": "other"}).json()["code"] == 40902
     for bad in ({"session_id": "../etc"}, {"session_id": "a/b"}, {"artifact": "mindmap"}):
         assert client.post(url, json={**ok, **bad}).status_code == 422
     assert client.post(url, json={**ok, "text": "  "}).json()["code"] == 40000
@@ -321,6 +492,51 @@ def test_tags_and_files_list_include_session_artifacts(client, db, fakes):
     assert entry["session_name"] == "Algebra"
     assert entry["label"] == "Algebra \u00b7 transcript"
     assert entry["status"] == "synced"
+
+
+def test_tags_include_attached_sessions(client, db, fakes):
+    _, search = fakes
+    _indexed(db, search, session_id="s-one", meta={"tags": ["t1"]})
+    _ingest(db, session_id="s-two", meta={"tags": ["t2"]})
+    assert {"t1", "t2"} <= set(client.get("/api/v1/object/tags").json()["data"])
+
+
+def test_session_artifacts_endpoint_reports_hash_and_index_state(client, db, fakes):
+    _, search = fakes
+    _indexed(db, search, session_id="s-one")
+    _ingest(db, session_id="s-two")
+    _ingest(db, text="# Summary", session_id="s-one", artifact="summary")
+    url = "/api/v1/object/sessions/{}/artifacts"
+    transcript = {"sha256": _sha(b"Teacher: hello\n"), "indexed": True}
+
+    assert client.get(url.format("s-one")).json()["data"]["artifacts"] == {
+        "transcript": transcript, "summary": {"sha256": _sha(b"# Summary"), "indexed": False}}
+    assert client.get(url.format("s-two")).json()["data"]["artifacts"] == {"transcript": transcript}
+    assert client.get(url.format("nothing")).json()["data"]["artifacts"] == {}
+    search.is_indexed = AsyncMock(side_effect=RuntimeError("ingest service down"))
+    assert client.get(url.format("s-one")).json()["code"] != 20000
+
+
+@pytest.mark.parametrize("endpoint", ["cleanup-task", "files"])
+def test_removing_an_upload_hands_it_to_the_attached_session(client, db, fakes, endpoint):
+    storage, search = fakes
+    upload_key, file_hash = "uploads/notes.txt", _sha(b"Teacher: hello\n")
+    upload = task_crud.create_task(db, "file_search", {"file_hash": file_hash, "file_key": upload_key},
+                                   status=TaskStatus.COMPLETED)
+    db.add(FileAsset(file_hash=file_hash, file_name="notes.txt", file_path=upload_key,
+                     bucket_name="content-search", meta={"tags": ["notes"], "type": "document"}))
+    db.commit()
+    storage.files[upload_key] = b"Teacher: hello\n"
+    search.indexed.add(upload_key)
+    _ingest(db)
+
+    target = upload.id if endpoint == "cleanup-task" else file_hash
+    assert client.delete(f"/api/v1/object/{endpoint}/{target}").json()["code"] == 20000
+
+    [asset] = db.query(FileAsset).all()
+    assert (asset.file_path, asset.meta["session_id"]) == (KEY, SID)
+    assert search.indexed == {KEY} and search.meta_updates[-1]["remove"] == ["tags", "type"]
+    assert storage.files == {KEY: b"Teacher: hello\n"}
 
 
 def test_delete_endpoints(client, db, fakes):
@@ -397,6 +613,26 @@ def test_indexer_delete_by_meta_updates_both_collections_and_id_maps():
     assert idx.visual_id_map == {"local://b/video.mp4": [1]}
 
 
+def test_indexer_update_meta_changes_entries_and_moves_them():
+    pytest.importorskip("lancedb")
+    from providers.lancedb_wrapper.lance_client import LanceClientWrapper
+
+    Indexer = _import_indexer().Indexer
+    idx = Indexer.__new__(Indexer)
+    idx.visual_collection_name, idx.document_collection_name = "v", "d"
+    idx.visual_id_map = {}
+    idx.document_id_map = {"local://b/old.txt": [2, 3], "local://b/other.txt": [4]}
+    idx.client = create_autospec(LanceClientWrapper, instance=True)
+    idx.client.update_meta.return_value = 2
+
+    assert idx.update_meta("local://b/old.txt", {"session_id": "s"}, ["tags"], "local://b/new.txt") == 2
+
+    idx.client.update_meta.assert_called_once_with(
+        [2, 3], "d", {"session_id": "s", "file_path": "local://b/new.txt"}, ["tags"])
+    assert idx.document_id_map == {"local://b/new.txt": [2, 3], "local://b/other.txt": [4]}
+    assert idx.update_meta("local://b/missing.txt", {"x": 1}) == 0
+
+
 def _import_server():
     """The ingest server module, with models, vector store, storage and the legacy import stubbed out."""
     stubs = {name: MagicMock() for name in (
@@ -435,3 +671,22 @@ def test_delete_by_meta_endpoint_passes_the_filter_and_stops_the_legacy_import_r
     for bad in ({}, {"session_id": []}):
         assert http.post("/v1/dataprep/delete_by_meta", json={"filter": bad}).status_code == 400
     server.indexer.delete_by_meta.assert_called_once()
+
+
+def test_update_meta_endpoint_moves_entries_and_forgets_the_old_path_for_the_legacy_import():
+    server = _import_server()
+    server.indexer.update_meta.return_value = 3
+    http = TestClient(server.app)
+    url = "/v1/dataprep/update_meta"
+
+    res = http.post(url, json={"file_path": "local://b/old.txt", "meta": {"session_id": "s", "tags": ["a"]},
+                               "remove": ["x"], "new_file_path": "local://b/new.txt"})
+
+    assert res.status_code == 200 and res.json() == {"updated": 3}
+    server.indexer.update_meta.assert_called_once_with(
+        "local://b/old.txt", {"session_id": "s", "tags": ["a"]}, ["x"], "local://b/new.txt")
+    server.chroma_import.forget.assert_called_once_with("local://b/old.txt")
+    assert http.post(url, json={"file_path": "local://b/new.txt", "meta": {"linked_tags": []}}).status_code == 200
+    server.chroma_import.forget.assert_called_once()
+    for bad in ({"file_path": "/etc/passwd"}, {"file_path": "local://b/a.txt", "new_file_path": "../b.txt"}):
+        assert http.post(url, json=bad).status_code == 400

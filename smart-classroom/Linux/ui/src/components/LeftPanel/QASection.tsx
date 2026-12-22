@@ -111,13 +111,13 @@ const QASection: React.FC = () => {
 
   // Reset chat when uploads are cleared
   useEffect(() => {
-    if (!csHasUploads) {
+    if (!csHasUploads && sessions.length === 0) {
       setMessages([]);
       setInput("");
       setSelectedTags([]);
       setSelectedSessions([]);
     }
-  }, [csHasUploads]);
+  }, [csHasUploads, sessions.length]);
 
   const toggleTag = useCallback((tag: string) => {
     setSelectedTags((prev) =>
@@ -142,7 +142,7 @@ const QASection: React.FC = () => {
 
   const handleSend = async () => {
     const question = input.trim();
-    if (!question || isLoading || !csUploadsComplete) return;
+    if (!question || isLoading || (!csUploadsComplete && sessions.length === 0)) return;
 
     // Append user message immediately
     const userEntry: ChatEntry = { id: genId(), role: "user", content: question };
@@ -222,7 +222,7 @@ const QASection: React.FC = () => {
     setInput("");
   };
 
-  const canSend = input.trim().length > 0 && !isLoading && csUploadsComplete;
+  const canSend = input.trim().length > 0 && !isLoading && (csUploadsComplete || sessions.length > 0);
 
   // ── Disabled states ──────────────────────────────────────────────────────
   const renderDisabled = (title: string, hint: string) => (
@@ -236,12 +236,12 @@ const QASection: React.FC = () => {
   return (
     <div className="cs-qa-content">
       {/* ── Disabled: no uploads ── */}
-      {!csHasUploads
+      {!csHasUploads && sessions.length === 0
         ? renderDisabled(
             t("qaSection.notAvailable", "Q&A Not Available"),
             t("qaSection.uploadHint", "Upload files to start chatting")
           )
-        : !csUploadsComplete
+        : !csUploadsComplete && sessions.length === 0
         ? renderDisabled(
             t("qaSection.notAvailable", "Q&A Not Available"),
             t("qaSection.processingHint", "Files are still uploading...")

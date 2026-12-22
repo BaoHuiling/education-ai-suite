@@ -2,8 +2,10 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { useTranslation } from "react-i18next";
 import "../../assets/css/QASection.css";
-import { csQaAsk, type QAChatMessage, type QASource } from "../../services/api";
+import { csQaAsk, IndexingPendingError, type QAChatMessage, type QASource } from "../../services/api";
 import { useAppSelector } from "../../redux/hooks";
+import { useClassSessions, sessionLabel, isIndexing } from "../../hooks/useClassSessions";
+import { ingestStatusKey } from "../../hooks/useSessionIngestStatus";
 import noSearchIcon from "../../assets/images/no-search-icon.svg";
 
 const MAX_QUESTION_LENGTH = 500;
@@ -24,6 +26,7 @@ interface ChatEntry {
   content: string;
   sources?: QASource[];
   isError?: boolean;
+  warning?: string;
 }
 
 function formatVideoTime(seconds: number | null | undefined): string {
@@ -67,6 +70,14 @@ const QASection: React.FC = () => {
   const [isTagDropdownOpen, setIsTagDropdownOpen] = useState(false);
   const tagBoxRef = useRef<HTMLDivElement>(null);
 
+  const { sessions, refresh: refreshSessions } = useClassSessions();
+  const [selectedSessions, setSelectedSessions] = useState<string[]>([]);
+  const [isSessionDropdownOpen, setIsSessionDropdownOpen] = useState(false);
+  const sessionBoxRef = useRef<HTMLDivElement>(null);
+
+  const sessionNames = (ids: string[]) =>
+    ids.map((id) => sessionLabel(sessions.find((s) => s.session_id === id), id)).join(", ");
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -93,14 +104,31 @@ const QASection: React.FC = () => {
     setSelectedTags((prev) => prev.filter((t) => csTags.includes(t)));
   }, [csTags]);
 
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (sessionBoxRef.current && !sessionBoxRef.current.contains(e.target as Node)) {
+        setIsSessionDropdownOpen(false);
+      }
+    };
+    if (isSessionDropdownOpen) {
+      document.addEventListener("mousedown", handler);
+    }
+    return () => document.removeEventListener("mousedown", handler);
+  }, [isSessionDropdownOpen]);
+
+  useEffect(() => {
+    setSelectedSessions((prev) => prev.filter((id) => sessions.some((s) => s.session_id === id)));
+  }, [sessions]);
+
   // Reset chat when uploads are cleared
   useEffect(() => {
-    if (!csHasUploads) {
+    if (!csHasUploads && sessions.length === 0) {
       setMessages([]);
       setInput("");
       setSelectedTags([]);
+      setSelectedSessions([]);
     }
-  }, [csHasUploads]);
+  }, [csHasUploads, sessions.length]);
 
   const toggleTag = useCallback((tag: string) => {
     setSelectedTags((prev) =>
@@ -112,9 +140,20 @@ const QASection: React.FC = () => {
     setSelectedTags((prev) => prev.filter((t) => t !== tag));
   }, []);
 
+  const toggleSession = useCallback((sessionId: string) => {
+    setSelectedSessions((prev) =>
+      prev.includes(sessionId) ? prev.filter((s) => s !== sessionId) : [...prev, sessionId]
+    );
+  }, []);
+
+  const toggleSessionDropdown = () => {
+    if (!isSessionDropdownOpen) refreshSessions();
+    setIsSessionDropdownOpen((o) => !o);
+  };
+
   const handleSend = async () => {
     const question = input.trim();
-    if (!question || isLoading || !csUploadsComplete) return;
+    if (!question || isLoading || (!csUploadsComplete && sessions.length === 0)) return;
 
     // Append user message immediately
     const userEntry: ChatEntry = { id: genId(), role: "user", content: question };
@@ -123,18 +162,32 @@ const QASection: React.FC = () => {
 
     setIsLoading(true);
     try {
+      if (selectedSessions.length > 0) {
+        const latest = await refreshSessions();
+        const indexing = latest.filter((s) => selectedSessions.includes(s.session_id) && isIndexing(s));
+        if (indexing.length > 0) {
+          const names = indexing.map((s) => sessionLabel(s, s.session_id)).join(", ");
+          setMessages((prev) => [
+            ...prev,
+            { id: genId(), role: "assistant", content: t("sessionIngest.stillIndexing", { names }), isError: true },
+          ]);
+          return;
+        }
+      }
+
       // Build the history payload from existing messages (exclude the one we just added)
       const history: QAChatMessage[] = messages
         .filter((m) => !m.isError)
         .map((m) => ({ role: m.role, content: m.content }));
 
-      const filter =
-        selectedTags.length > 0 ? { tags: selectedTags } : undefined;
+      const filter: Record<string, string[]> = {};
+      if (selectedTags.length > 0) filter.tags = selectedTags;
+      if (selectedSessions.length > 0) filter.session_id = selectedSessions;
 
       const result = await csQaAsk({
         question,
         history,
-        filter,
+        filter: Object.keys(filter).length > 0 ? filter : undefined,
       });
 
       const assistantEntry: ChatEntry = {
@@ -142,10 +195,18 @@ const QASection: React.FC = () => {
         role: "assistant",
         content: result.answer,
         sources: result.sources,
+        warning: result.pendingSessions?.length
+          ? t("sessionIngest.answerIncomplete", { names: sessionNames(result.pendingSessions) })
+          : undefined,
       };
       setMessages((prev) => [...prev, assistantEntry]);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Something went wrong. Please try again.";
+      const msg =
+        err instanceof IndexingPendingError
+          ? t("sessionIngest.stillIndexing", { names: sessionNames(err.pendingSessions) })
+          : err instanceof Error
+          ? err.message
+          : "Something went wrong. Please try again.";
       const errorEntry: ChatEntry = {
         id: genId(),
         role: "assistant",
@@ -172,7 +233,7 @@ const QASection: React.FC = () => {
     setInput("");
   };
 
-  const canSend = input.trim().length > 0 && !isLoading && csUploadsComplete;
+  const canSend = input.trim().length > 0 && !isLoading && (csUploadsComplete || sessions.length > 0);
 
   // ── Disabled states ──────────────────────────────────────────────────────
   const renderDisabled = (title: string, hint: string) => (
@@ -186,12 +247,12 @@ const QASection: React.FC = () => {
   return (
     <div className="cs-qa-content">
       {/* ── Disabled: no uploads ── */}
-      {!csHasUploads
+      {!csHasUploads && sessions.length === 0
         ? renderDisabled(
             t("qaSection.notAvailable", "Q&A Not Available"),
             t("qaSection.uploadHint", "Upload files to start chatting")
           )
-        : !csUploadsComplete
+        : !csUploadsComplete && sessions.length === 0
         ? renderDisabled(
             t("qaSection.notAvailable", "Q&A Not Available"),
             t("qaSection.processingHint", "Files are still uploading...")
@@ -258,6 +319,56 @@ const QASection: React.FC = () => {
                   </div>
                 )}
 
+                {sessions.length > 0 && (
+                  <div className="cs-qa-filter-row">
+                    <span className="cs-qa-filter-label">{t("sessionIngest.filterBySession")}</span>
+                    <div className="cs-qa-tag-filter" ref={sessionBoxRef}>
+                      <div className="cs-qa-tag-trigger" onClick={toggleSessionDropdown}>
+                        {selectedSessions.length === 0
+                          ? t("sessionIngest.allSessions")
+                          : selectedSessions.map((id) => (
+                              <span key={id} className="cs-qa-tag-chip">
+                                {sessionNames([id])}
+                                <button
+                                  className="cs-qa-tag-chip-remove"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleSession(id);
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                        <svg
+                          className={`cs-qa-tag-chevron ${isSessionDropdownOpen ? "open" : ""}`}
+                          width="12"
+                          height="12"
+                          viewBox="0 0 12 12"
+                          fill="none"
+                        >
+                          <path d="M2 4L6 8L10 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                      </div>
+                      {isSessionDropdownOpen && (
+                        <div className="cs-qa-tag-dropdown">
+                          {sessions.map((s) => (
+                            <label key={s.session_id} className="cs-qa-tag-option" title={s.session_id}>
+                              <input
+                                type="checkbox"
+                                checked={selectedSessions.includes(s.session_id)}
+                                onChange={() => toggleSession(s.session_id)}
+                              />
+                              {sessionLabel(s, s.session_id)}
+                              {isIndexing(s) && ` · ${t(ingestStatusKey(s.ingest_status ?? "pending"))}`}
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* ── Messages toolbar: clear button ── */}
                 {messages.length > 0 && (
                   <div className="cs-qa-toolbar">
@@ -293,6 +404,7 @@ const QASection: React.FC = () => {
                       ) : (
                         <div className="cs-qa-bubble">{msg.content}</div>
                       )}
+                      {msg.warning && <div className="cs-qa-warning">{msg.warning}</div>}
 
                       {/* Sources */}
                       {msg.role === "assistant" &&

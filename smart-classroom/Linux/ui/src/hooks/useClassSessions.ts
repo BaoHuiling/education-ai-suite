@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAppSelector } from '../redux/hooks';
 import { listSessions, type ClassSession } from '../services/api';
 
 export function sessionLabel(session: ClassSession | undefined, sessionId: string): string {
@@ -11,15 +12,16 @@ export function isIndexing(session: ClassSession): boolean {
 
 export function useClassSessions() {
   const [sessions, setSessions] = useState<ClassSession[]>([]);
+  const ingestKey = useAppSelector((s) =>
+    Object.values(s.ui.ingestStatusBySession).map((i) => `${i.session_id}:${i.status}`).join(','),
+  );
 
   const refresh = useCallback(async (): Promise<ClassSession[]> => {
     try {
       const all = await listSessions();
-      const indexed = all
-        .filter((s) => s.ingest && Object.keys(s.ingest).length > 0)
-        .reverse();
-      setSessions(indexed);
-      return indexed;
+      const recent = all.reverse();
+      setSessions(recent);
+      return recent;
     } catch {
       return [];
     }
@@ -27,7 +29,7 @@ export function useClassSessions() {
 
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, ingestKey]);
 
   return { sessions, refresh };
 }

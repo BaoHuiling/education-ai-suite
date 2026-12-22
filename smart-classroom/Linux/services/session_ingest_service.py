@@ -147,8 +147,12 @@ def enqueue(session_id: str, artifact: str) -> bool:
     return True
 
 
-def enqueue_missing(session_id: str) -> list[str]:
-    """Safety net: queue each artifact whose stage is done but which is not ingested or on its way."""
+def enqueue_missing(session_id: str, recheck_ready: bool = False) -> list[str]:
+    """Safety net: queue each artifact whose stage is done but which is not ingested or on its way.
+
+    With `recheck_ready`, ingested artifacts are queued too: the worker confirms
+    Content Search still has them and re-ingests them if it does not.
+    """
     if not enabled():
         return []
     try:
@@ -164,7 +168,8 @@ def enqueue_missing(session_id: str) -> list[str]:
     for artifact, (stage, _) in ARTIFACTS.items():
         if stages.get(stage) != "done":
             continue
-        if (ingest.get(artifact) or {}).get("status") in _ACTIVE_STATUSES:
+        status = (ingest.get(artifact) or {}).get("status")
+        if status in _ACTIVE_STATUSES and not (recheck_ready and status == "ready"):
             continue
         if enqueue(session_id, artifact):
             queued.append(artifact)
@@ -380,12 +385,12 @@ def _process(session_id: str, artifact: str, stop_event: threading.Event) -> Non
         _skip(session_id, artifact, "empty")
         return
     digest = hashlib.sha256(data).hexdigest()
-    if digest == indexed_sha:
+    client = ContentSearchClient()
+    if digest == indexed_sha and _still_indexed(client, session_id, artifact, digest):
         _skip(session_id, artifact, "unchanged")
         return
 
     SessionStore.set_ingest(session_id, artifact, sha256=None, task_id=None)
-    client = ContentSearchClient()
     task_id = client.ingest_session_artifact(session_id, artifact, text, _meta(state, artifact))
     if task_id is None:
         _skip(session_id, artifact, "already_exists")
@@ -405,6 +410,15 @@ def _process(session_id: str, artifact: str, stop_event: threading.Event) -> Non
 def _skip(session_id: str, artifact: str, reason: str) -> None:
     SessionStore.set_ingest(session_id, artifact, status="skipped", reason=reason)
     logger.info(f"[ingest] {session_id} {artifact} skipped: {reason}")
+
+
+def _still_indexed(client: ContentSearchClient, session_id: str, artifact: str, digest: str) -> bool:
+    """Whether Content Search still holds exactly this content, indexed, for the artifact."""
+    held = client.session_artifacts(session_id).get(artifact) or {}
+    if held.get("sha256") == digest and held.get("indexed"):
+        return True
+    logger.info(f"[ingest] {session_id} {artifact} is no longer indexed in Content Search; re-ingesting")
+    return False
 
 
 def _meta(state: dict, artifact: str) -> dict:

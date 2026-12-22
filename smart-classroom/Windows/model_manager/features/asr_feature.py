@@ -14,6 +14,7 @@ from utils.audio_util import save_audio_file
 from utils.config_loader import config
 from utils.pipeline_catalog import FEATURE_STAGE
 from utils.processing_stats import ContextIterator
+from utils.session_manager import PATH_SAFE_SESSION_ID
 from utils.stage_tracker import stage_tracker
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ def upload_audio(file: UploadFile = File(...)):
 @router.post("/transcribe")
 def transcribe_audio(
     request: TranscriptionRequest,
-    x_session_id: Optional[str] = Header(None)
+    x_session_id: Optional[str] = Header(None, pattern=PATH_SAFE_SESSION_ID)
 ):
     pipeline = Pipeline(x_session_id)
 

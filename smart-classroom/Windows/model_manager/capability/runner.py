@@ -84,6 +84,12 @@ class CapabilityRunner:
         self._lock = Lock()
         self._timeout_s = timeout_s
 
+    @property
+    def busy(self) -> bool:
+        """True while any call holds a slot or is waiting for one."""
+        with self._lock:
+            return self._current_queue > 0
+
     def _release_slot(self) -> None:
         self._semaphore.release()
         with self._lock:

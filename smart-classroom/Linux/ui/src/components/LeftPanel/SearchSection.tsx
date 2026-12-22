@@ -143,7 +143,7 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
 
   // Reset search when all uploads are cleared
   useEffect(() => {
-    if (!csHasUploads) {
+    if (!csHasUploads && sessions.length === 0) {
       setQuery("");
       setImageFile(null);
       if (imagePreview) {
@@ -160,7 +160,7 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
       setHasSearched(false);
       setActiveTab("text");
     }
-  }, [csHasUploads]);
+  }, [csHasUploads, sessions.length]);
 
   // Remove selected labels that are no longer available
   useEffect(() => {
@@ -402,7 +402,7 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
           </div>
         ) : null}
 
-        {!csHasUploads ? (
+        {!csHasUploads && sessions.length === 0 ? (
           /* No files uploaded */
           <div className="cs-search-disabled">
             <img 
@@ -413,7 +413,7 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
             <span className="cs-search-disabled-title">{t("searchSection.searchNotAvailable")}</span>
             <span className="cs-search-disabled-hint">{t("searchSection.uploadFilesToEnable")}</span>
           </div>
-        ) : !csUploadsComplete ? (
+        ) : !csUploadsComplete && sessions.length === 0 ? (
           /* Files uploading but none completed yet */
           <div className="cs-search-disabled">
             <img 

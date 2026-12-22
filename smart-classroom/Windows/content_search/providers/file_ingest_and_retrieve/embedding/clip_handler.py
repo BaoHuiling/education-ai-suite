@@ -9,6 +9,7 @@ from typing import List, Union
 import numpy as np
 from PIL import Image
 
+from providers.utils.model_utils import cpu_thread_properties
 from utils.data_dirs import models_root
 from utils.ov_runtime import gpu_plugin_config
 
@@ -49,7 +50,7 @@ class CLIPHandler:
             self._export_to_openvino(model_dir)
 
         core = ov.Core()
-        ov_config = gpu_plugin_config(self.device)
+        ov_config = gpu_plugin_config(self.device, cpu_thread_properties(self.device))
         try:
             self._visual_model = core.compile_model(str(visual_path), self.device, ov_config)
             self._text_model = core.compile_model(str(text_path), self.device, ov_config)
@@ -60,8 +61,9 @@ class CLIPHandler:
                 raise
             logger.warning(f"CLIP cannot be compiled on {self.device}, falling back to CPU")
             self.device = "CPU"
-            self._visual_model = core.compile_model(str(visual_path), self.device)
-            self._text_model = core.compile_model(str(text_path), self.device)
+            properties = cpu_thread_properties(self.device)
+            self._visual_model = core.compile_model(str(visual_path), self.device, properties)
+            self._text_model = core.compile_model(str(text_path), self.device, properties)
 
         tokenizer_dir = model_dir / "tokenizer"
         if tokenizer_dir.exists():

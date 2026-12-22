@@ -43,6 +43,12 @@ class AsrHandler:
         concurrency, _ = self._concurrency_config()
         return concurrency
 
+    @property
+    def busy(self) -> bool:
+        """True while a transcription holds or waits for a runner slot."""
+        runner = self._runner
+        return runner is not None and runner.busy
+
     def _concurrency_config(self) -> tuple[int, int]:
         """Read max_concurrency and queue_max from config.models.asr."""
         try:

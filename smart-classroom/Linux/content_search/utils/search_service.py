@@ -24,6 +24,7 @@ class SearchService:
         self.get_url = f"{self.base_url}/v1/dataprep/get"
         self.delete_url = f"{self.base_url}/v1/dataprep/delete"
         self.delete_by_meta_url = f"{self.base_url}/v1/dataprep/delete_by_meta"
+        self.update_meta_url = f"{self.base_url}/v1/dataprep/update_meta"
         self.id_maps_url = f"{self.base_url}/v1/dataprep/list"
 
         self.default_bucket = getattr(settings, "STORAGE_DEFAULT_BUCKET", None) or os.getenv("STORAGE_BUCKET", "content-search")
@@ -97,6 +98,14 @@ class SearchService:
                 logger.error(f"Error checking index existence for {target_uri}: {str(e)}")
                 return False
 
+    async def is_indexed(self, file_path: str, bucket_name: str = None) -> bool:
+        """Whether the file has vectors; unlike check_file_exists, raises when the ingest service cannot tell."""
+        target_uri = f"local://{bucket_name or self.default_bucket}/{file_path.lstrip('/')}"
+        async with httpx.AsyncClient() as client:
+            response = await client.get(self.get_url, params={"file_path": target_uri}, timeout=10.0)
+            response.raise_for_status()
+            return bool(response.json().get("ids_in_db"))
+
     async def delete_file_index(self, file_path: str, bucket_name: str = None):
         target_bucket = bucket_name or self.default_bucket
         target_uri = f"local://{target_bucket}/{file_path.lstrip('/')}"
@@ -133,6 +142,25 @@ class SearchService:
                 return response.json()
             except Exception as e:
                 logger.error(f"Error deleting by metadata {filters}: {str(e)}")
+                return {"error": str(e)}
+
+    async def update_meta(self, file_path: str, bucket_name: str = None, meta: dict = None, remove: list = None,
+                          new_file_path: str = None, new_bucket_name: str = None) -> dict:
+        """Change the metadata of a stored file's vectors, optionally moving them to another key; `{updated}`."""
+        payload = {
+            "file_path": f"local://{bucket_name or self.default_bucket}/{file_path.lstrip('/')}",
+            "meta": meta or {},
+            "remove": remove or [],
+        }
+        if new_file_path:
+            payload["new_file_path"] = f"local://{new_bucket_name or self.default_bucket}/{new_file_path.lstrip('/')}"
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.post(self.update_meta_url, json=payload, timeout=60.0)
+                response.raise_for_status()
+                return response.json()
+            except Exception as e:
+                logger.error(f"Error updating metadata of {payload['file_path']}: {str(e)}")
                 return {"error": str(e)}
 
 search_service = SearchService()

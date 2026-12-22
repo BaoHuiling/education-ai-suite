@@ -321,6 +321,25 @@ class StorageService:
             logger.error(f"Failed to delete file {file_key}: {str(e)}")
             raise e
 
+    @property
+    def bucket(self) -> str:
+        if not self.is_available:
+            raise RuntimeError(f"Storage Service is unavailable: {self._error_msg}")
+        return self._store.bucket
+
+    def put_bytes(self, file_key: str, data: bytes, content_type: str = "application/octet-stream") -> None:
+        if not self.is_available:
+            raise RuntimeError(f"Storage Service is unavailable: {self._error_msg}")
+        self._store.put_bytes(file_key, data, content_type=content_type)
+
+    def delete_directory(self, prefix: str) -> int:
+        """Delete the directory at `prefix` and everything in it; 0 if there is none."""
+        if not self.is_available:
+            raise RuntimeError(f"Storage Service is unavailable: {self._error_msg}")
+        if not self._store._object_path(prefix).is_dir():
+            return 0
+        return self._store.delete_prefix(prefix)
+
     def list_all_files(self) -> list[str]:
         if not self.is_available:
             logger.warning(f"Storage Service is unavailable: {self._error_msg}")

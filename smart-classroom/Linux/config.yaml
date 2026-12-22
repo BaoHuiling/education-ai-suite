@@ -3,7 +3,7 @@
   cleanup_on_exit: true
   language: en # en or zh
 
-REGISTRY: false
+REGISTRY: true
 
 features:
   asr:                { enabled: true }
@@ -224,6 +224,7 @@ content_search:
   file_ingest:
     host_addr: "127.0.0.1"
     port: 9990
+    cpu_threads: 4                  # caps ingest-server CPU threads; 0 = no cap
     collection_name: "content-search"
     doc_embedding_device: "CPU"
     visual_embedding_model: "CLIP/clip-xlm-roberta-base-vit-b-32"

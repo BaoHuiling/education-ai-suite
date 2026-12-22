@@ -147,8 +147,47 @@ def test_empty_collection(client):
     assert client.get(["1"], ["meta"], COLL) == []
     assert client.get_ids(COLL, {"type": "video"}) == []
     assert client.delete(["1"], COLL) == {"delete_count": 1}
+    assert client.update_meta(["1"], COLL, {"type": "video"}) == 0
     assert client.count(COLL) == 0
     assert client.ping()
+
+
+def test_update_meta_keeps_vectors_and_refilters(client):
+    rows = _rows(6)
+    client.insert(rows, COLL)
+    changed = {rows[1]["id"], rows[2]["id"]}
+
+    assert client.update_meta(list(changed) + [999], COLL, {"session_id": "s2", "type": "doc"}, ["tags"]) == 2
+
+    got = {r["id"]: r for r in client.get([r["id"] for r in rows], ["vector"], COLL)}
+    for r in rows:
+        meta = dict(r["meta"])
+        if r["id"] in changed:
+            del meta["tags"]
+            meta.update(session_id="s2", type="doc")
+        assert got[str(r["id"])]["meta"] == meta
+        assert np.allclose(got[str(r["id"])]["vector"], r["vector"])
+    assert set(client.get_ids(COLL, {"session_id": "s2"})) == {str(i) for i in changed}
+    assert set(client.get_ids(COLL, {"type": "doc"})) == {str(i) for i in changed}
+    assert not set(client.get_ids(COLL, {"tags": ["math", "CS101"]})) & {str(i) for i in changed}
+    assert client.count(COLL) == 6
+
+
+def test_linked_keys_match_in_queries_only(client):
+    rows = _rows(4)
+    for r in rows:
+        r["meta"]["session_id"] = f"own{r['id']}"
+    client.insert(rows, COLL)
+    q = [rows[0]["vector"]]
+    linked, own = str(rows[1]["id"]), str(rows[2]["id"])
+    assert client.query(COLL, q, {"session_id": "b"}, 10)["ids"][0] == []
+
+    client.update_meta([rows[1]["id"]], COLL, {"linked_session_ids": ["b", "c"], "linked_tags": ["extra"]})
+
+    assert set(client.query(COLL, q, {"session_id": ["b", f"own{rows[2]['id']}"]}, 10)["ids"][0]) == {linked, own}
+    assert client.query(COLL, q, {"tags": "extra"}, 10)["ids"][0] == [linked]
+    assert client.query(COLL, q, {"tags": ["extra", "math"]}, 10, list_filter_mode="and")["ids"][0] == [linked]
+    assert client.get_ids(COLL, {"session_id": "b"}) == []
 
 
 def test_wrappers_share_one_handle_per_data_dir(tmp_path):

@@ -161,7 +161,8 @@ class ContentSearchClient:
     def ingest_session_artifact(self, session_id: str, artifact: str, text: str, meta: dict) -> str | None:
         """Submit a session transcript/summary for indexing; returns the Content Search task id.
 
-        None when Content Search already holds identical content and indexes nothing.
+        None when the session's own key already holds identical content. Identical content
+        indexed as another file yields a COMPLETED task: the session is attached to that file.
         """
         payload = {"session_id": session_id, "artifact": artifact, "text": text, "meta": meta}
         response = requests.post(self.session_artifact_url, json=payload, timeout=60.0, proxies=_NO_PROXY)
@@ -178,6 +179,12 @@ class ContentSearchClient:
         url = f"{self.base_url}/api/v1/task/query/{quote(task_id, safe='')}"
         response = requests.get(url, timeout=15.0, proxies=_NO_PROXY)
         return self._data(response)
+
+    def session_artifacts(self, session_id: str) -> dict:
+        """`{artifact: {sha256, indexed}}` for each artifact Content Search holds of the session."""
+        url = f"{self.base_url}/api/v1/object/sessions/{quote(session_id, safe='')}/artifacts"
+        response = requests.get(url, timeout=30.0, proxies=_NO_PROXY)
+        return self._data(response).get("artifacts") or {}
 
     def delete_session(self, session_id: str) -> bool:
         """Remove everything Content Search indexed for a session; False if it held nothing."""

@@ -1020,12 +1020,19 @@ export async function registerSession(
   sessionId: string,
   stages: SessionStage[],
   sources?: { audio_path?: string; video_sources?: Record<string, string> },
+  meta?: { sessionName?: string; tags?: string[] },
 ): Promise<boolean> {
   try {
     const res = await fetch(`${BASE_URL}/api/v1/sessions/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, stages, ...sources }),
+      body: JSON.stringify({
+        session_id: sessionId,
+        stages,
+        ...sources,
+        session_name: meta?.sessionName?.trim() || undefined,
+        tags: meta?.tags ?? [],
+      }),
     });
     if (!res.ok) {
       console.warn('⚠️ Session not registered:', await errorDetail(res, `${res.status}`));
@@ -1097,16 +1104,55 @@ export function beaconAbortSession(sessionId: string): void {
 
 export type SessionState = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
 
+export type IngestArtifactStatus = 'pending' | 'queued' | 'in_progress' | 'ready' | 'failed' | 'skipped';
+export type SessionIngestStatus = 'pending' | 'in_progress' | 'ready' | 'failed' | 'skipped';
+
+export interface IngestArtifact {
+  status: IngestArtifactStatus;
+  reason?: string | null;
+  error?: string | null;
+  attempts?: number | null;
+  task_id?: string | null;
+  sha256?: string | null;
+  ingested_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SessionIngest {
+  session_id: string;
+  enabled: boolean;
+  status: SessionIngestStatus;
+  artifacts: Record<string, IngestArtifact>;
+}
+
 export interface SessionSummary {
   session_id: string;
+  /** `<name>_<session_id>`, or `<session_id> <start time>` when none was given. */
+  session_name?: string | null;
+  tags?: string[];
   state: SessionState | null;
   current_stage: string | null;
   /** Every stage in the vocabulary, including the ones marked 'skipped'. */
   stages: Record<string, string> | null;
   sources: { audio?: string; video?: Record<string, string> } | null;
+  ingest?: Record<string, IngestArtifact> | null;
+  ingest_status?: SessionIngestStatus | null;
   error: string | null;
   started_at: string | null;
   updated_at: string | null;
+}
+
+export type ClassSession = SessionSummary;
+
+/** A non-2xx reply, with its status, for callers that react to specific codes. */
+export class HttpStatusError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'HttpStatusError';
+    this.status = status;
+  }
 }
 
 export interface StageEvent {
@@ -1119,13 +1165,20 @@ export interface StageEvent {
   error_detail: string | null;
 }
 
-/** One page of session history, newest first. `total` is the whole table. */
+/**
+ * One page of session history, newest first. `total` is the whole table, or
+ * with `ingestedOnly` every session that has been sent to Content Search.
+ */
 export async function listSessions(
   limit: number,
   offset = 0,
+  options: { ingestedOnly?: boolean } = {},
 ): Promise<{ total: number; sessions: SessionSummary[] }> {
   return safeApiCall(async () => {
-    const res = await fetch(`${BASE_URL}/api/v1/sessions?limit=${limit}&offset=${offset}`);
+    const ingested = options.ingestedOnly ? '&ingested_only=true' : '';
+    const res = await fetch(`${BASE_URL}/api/v1/sessions?limit=${limit}&offset=${offset}${ingested}`, {
+      cache: 'no-store',
+    });
     if (!res.ok) throw new Error(await errorDetail(res, `Failed to load sessions (${res.status})`));
     return res.json();
   });
@@ -1211,13 +1264,37 @@ export async function getSessionArtifactText(
   });
 }
 
-/** Delete a session record and everything it wrote to disk. */
+/** Delete a session record, everything it wrote to disk and its Content Search index. */
 export async function deleteSession(sessionId: string): Promise<void> {
   return safeApiCall(async () => {
     const res = await fetch(`${BASE_URL}/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
       method: 'DELETE',
     });
-    if (!res.ok) throw new Error(await errorDetail(res, `Failed to delete session (${res.status})`));
+    if (!res.ok) {
+      throw new HttpStatusError(await errorDetail(res, `Failed to delete session (${res.status})`), res.status);
+    }
+  });
+}
+
+/** Where a session's transcript and summary stand in Content Search. */
+export async function getSessionIngest(sessionId: string): Promise<SessionIngest> {
+  return safeApiCall(async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/sessions/${encodeURIComponent(sessionId)}/ingest`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error(await errorDetail(res, `Failed to read ingest status (${res.status})`));
+    return res.json();
+  });
+}
+
+/** Queue every finished artifact of a session that is not indexed or on its way. */
+export async function reingestSession(sessionId: string): Promise<{ session_id: string; queued: string[] }> {
+  return safeApiCall(async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/sessions/${encodeURIComponent(sessionId)}/reingest`, {
+      method: 'POST',
+    });
+    if (!res.ok) throw new Error(await errorDetail(res, `Failed to retry indexing (${res.status})`));
+    return res.json();
   });
 }
 
@@ -1440,6 +1517,20 @@ export interface QAAskParams {
 export interface QAAskResult {
   answer: string;
   sources: QASource[];
+  warning?: string;
+  pendingSessions?: string[];
+}
+
+const CS_INDEXING_PENDING_CODE = 40902;
+
+export class IndexingPendingError extends Error {
+  readonly pendingSessions: string[];
+
+  constructor(message: string, pendingSessions: string[]) {
+    super(message);
+    this.name = 'IndexingPendingError';
+    this.pendingSessions = pendingSessions;
+  }
 }
 
 // Content Search API - Q&A (RAG chatbot over uploaded content)
@@ -1456,12 +1547,18 @@ export async function csQaAsk(params: QAAskParams): Promise<QAAskResult> {
   }
 
   const data = await response.json();
+  if (data.code === CS_INDEXING_PENDING_CODE) {
+    const pending = Array.isArray(data.data?.pending_sessions) ? data.data.pending_sessions : [];
+    throw new IndexingPendingError(data.message || 'Sessions are still being indexed', pending);
+  }
   if (data.code !== 20000) {
     throw new Error(data.message || 'Q&A generation failed');
   }
   return {
     answer: data.data?.answer ?? '',
     sources: Array.isArray(data.data?.sources) ? data.data.sources : [],
+    warning: data.data?.warning,
+    pendingSessions: Array.isArray(data.data?.pending_sessions) ? data.data.pending_sessions : undefined,
   };
 }
 
@@ -1532,6 +1629,9 @@ export async function csGetFilesList(): Promise<{
       meta: Record<string, unknown>;
       created_at: string;
       task_id?: string;
+      session_id?: string;
+      session_name?: string;
+      label?: string;
     }>;
   };
   message: string;

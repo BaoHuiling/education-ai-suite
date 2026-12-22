@@ -274,7 +274,8 @@
         "csParser": "Document parser",
         "csReranker": "Reranker",
         "csVideoPreprocess": "Video preprocessing",
-        "csQa": "Question answering"
+        "csQa": "Question answering",
+        "csSessionIngest": "Class session indexing"
       },
       "search": "Search settings…",
       "searchClear": "Clear search",
@@ -1060,6 +1061,9 @@
     "loading": "Files Loading...",
     "retry": "Retry",
     "noFiles": "No files uploaded.",
+    "uploadedFilesTab": "Documents & Media",
+    "sessionFilesTab": "Class Sessions",
+    "noSessionFiles": "No class session files yet. Transcripts and summaries appear here automatically after a session ends.",
     "fileName": "File Name",
     "type": "Type",
     "filterByType": "Filter by Type",
@@ -1068,6 +1072,7 @@
     "createdAt": "Created At",
     "ocrPreview": "Click to preview OCR text",
     "removeFile": "Remove file",
+    "sessionArtifactHint": "Part of a class session. Delete the session in History to remove it.",
     "ocrPreviewTitle": "\"{{filename}}\" plain-text preview",
     "ocrLoading": "Loading...",
     "downloadTxt": "Download .txt",
@@ -1191,6 +1196,50 @@
     "download": "Download {{name}}",
     "closePreview": "Close preview"
   },
+  "sessionMeta": {
+    "name": "Session name",
+    "namePlaceholder": "Optional — defaults to the session ID and start time",
+    "tags": "Tags",
+    "tagsPlaceholder": "Add a tag and press Enter",
+    "tagLimit": "Up to {{max}} tags",
+    "removeTag": "Remove tag {{tag}}"
+  },
+  "sessionIngest": {
+    "status": {
+      "pending": "Waiting to index",
+      "in_progress": "Indexing…",
+      "ready": "Indexed",
+      "failed": "Indexing failed",
+      "skipped": "Not indexed"
+    },
+    "artifact": {
+      "pending": "Waiting",
+      "queued": "Queued",
+      "in_progress": "Indexing…",
+      "ready": "Saved",
+      "failed": "Failed",
+      "already_exists": "Already exists"
+    },
+    "artifactName": {
+      "transcript": "Transcript",
+      "summary": "Summary"
+    },
+    "artifactHint": {
+      "pending": "{{artifact}} will be indexed once it is ready.",
+      "ready": "{{artifact}} is indexed and available in Search and Q&A.",
+      "failed": "{{artifact}} indexing failed. Select Retry to try again.",
+      "failedDetail": "{{artifact}} indexing failed: {{detail}}\nSelect Retry to try again.",
+      "already_exists": "{{artifact}} already indexed in Content Search."
+    },
+    "retry": "Retry",
+    "retrying": "Retrying…",
+    "retryFailed": "Retry failed: {{detail}}",
+    "filterBySession": "Filter by session:",
+    "allSessions": "All sessions",
+    "stillIndexing": "Session {{names}} is still being indexed. Try again shortly.",
+    "searchIncomplete": "Session {{names}} is still being indexed; results may be incomplete.",
+    "answerIncomplete": "Not covered yet: session {{names}} is still being indexed."
+  },
   "history": {
     "title": "Session history",
 
@@ -1228,6 +1277,9 @@
     "confirmDelete": "Delete this session and every file it produced? This cannot be undone.",
     "markFailed": "Mark failed",
     "markedByUser": "Marked as failed by the user",
+    "reindex": "Re-index",
+    "deleteBusy": "This session is still running or being indexed. Try again once it finishes. ({{detail}})",
+    "deleteIndexFailed": "The session could not be removed from Content Search, so it was kept. ({{detail}})",
     "prev": "Previous",
     "next": "Next",
     "pageOf": "{{page}} / {{pages}}",

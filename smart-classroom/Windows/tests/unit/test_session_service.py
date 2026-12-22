@@ -1,4 +1,5 @@
 import os
+import re
 import tempfile
 from unittest.mock import patch
 
@@ -157,6 +158,7 @@ def test_delete_removes_dir():
             result = delete_session("s1")
             assert result["deleted"] is True
             assert result["files_removed"] is True
+            assert result["index_removed"] is False
             assert not os.path.exists(tmp)
 
 
@@ -490,3 +492,172 @@ def test_stage_events_survive_a_truncated_last_line():
     events = get_stage_events(req.session_id)["events"]
     assert len(events) == 1
     assert events[0]["stage"] == "transcribe"
+
+
+def _indexed_session(status="ready"):
+    req = _reg()
+    register_session(req)
+    finalize_session(req.session_id, "completed")
+    session_service.session_store.SessionStore.set_ingest(req.session_id, "transcript", status=status)
+    return req.session_id
+
+
+def test_delete_also_removes_the_session_from_content_search():
+    sid = _indexed_session()
+    with patch.object(session_service.session_ingest_service, "delete_indexed",
+                      return_value=True) as md:
+        result = delete_session(sid)
+    md.assert_called_once()
+    assert md.call_args.args[0] == sid
+    assert result["index_removed"] is True
+    assert session_service.session_store.SessionStore.get(sid) is None
+
+
+def test_delete_keeps_the_session_when_content_search_cleanup_fails():
+    sid = _indexed_session()
+    with patch.object(session_service.session_ingest_service, "delete_indexed",
+                      side_effect=ConnectionError("down")):
+        _expect_raises(session_service.IndexCleanupError, lambda: delete_session(sid))
+    assert session_service.session_store.SessionStore.get(sid) is not None
+
+
+def test_delete_waits_for_a_running_ingest():
+    sid = _indexed_session(status="in_progress")
+    with patch.object(session_service.session_ingest_service, "delete_indexed") as md:
+        _expect_raises(SessionRunning, lambda: delete_session(sid))
+    md.assert_not_called()
+
+
+def test_get_ingest_and_reingest():
+    sid = _indexed_session(status="failed")
+    _expect_raises(SessionNotFound, lambda: session_service.get_ingest("nope"))
+    status = session_service.get_ingest(sid)
+    assert status["status"] == "failed"
+    assert status["artifacts"]["transcript"]["status"] == "failed"
+
+    ingest = session_service.session_ingest_service
+    with patch.object(ingest, "enabled", return_value=False):
+        _expect_raises(session_service.IngestUnavailable, lambda: session_service.reingest_session(sid))
+    with patch.object(ingest, "enabled", return_value=True), \
+            patch.object(ingest, "enqueue_missing", return_value=["transcript"]) as me:
+        assert session_service.reingest_session(sid) == {"session_id": sid, "queued": ["transcript"]}
+    me.assert_called_once_with(sid, recheck_ready=True)
+    _expect_raises(SessionNotFound, lambda: session_service.reingest_session("nope"))
+
+
+def test_name_and_tags_are_normalized_and_reported():
+    req = _reg(session_name="  Algebra\x00 \x1b101\n ", tags=[" math ", "", "math", "  ", "grade-9"])
+    register_session(req)
+    status = get_status(req.session_id)
+    assert status["session_name"] == f"Algebra 101_{req.session_id}"
+    assert status["tags"] == ["math", "grade-9"]
+    assert status["ingest"] is None
+    listed = [s for s in list_sessions()["sessions"] if s["session_id"] == req.session_id]
+    assert listed[0]["session_name"] == f"Algebra 101_{req.session_id}"
+    assert listed[0]["tags"] == ["math", "grade-9"]
+    assert listed[0]["ingest_status"] == "pending"
+
+
+def test_blank_name_gets_default():
+    req = _reg(session_name=" \t ")
+    register_session(req)
+    name = get_status(req.session_id)["session_name"]
+    assert re.fullmatch(re.escape(req.session_id) + r" \d{4}-\d{2}-\d{2} \d{2}:\d{2}", name)
+
+
+def test_name_and_tag_limits():
+    register_session(_reg(session_name="a" * 128, tags=["t" * 64] + [f"t{i}" for i in range(19)]))
+    _expect_raises(SessionValidationError, lambda: register_session(_reg(session_name="a" * 129)))
+    _expect_raises(SessionValidationError, lambda: register_session(_reg(tags=["t" * 65])))
+    _expect_raises(
+        SessionValidationError, lambda: register_session(_reg(tags=[f"t{i}" for i in range(21)]))
+    )
+    register_session(_reg(tags=["x"] * 50 + [""] * 50))
+
+
+def test_create_process_hands_the_orchestrator_normalized_metadata():
+    with tempfile.TemporaryDirectory() as tmp:
+        audio = os.path.join(tmp, "a.wav")
+        open(audio, "w").close()
+        with patch.object(session_service, "orchestrator") as mo, patch.object(
+            session_service.session_store.SessionStore, "get", return_value=None
+        ):
+            mo.start_process.return_value = "sess-1"
+            create_process(_req(audio_path=audio, session_name=" Math ", tags=["a", "a", " b"]))
+        request = mo.start_process.call_args.args[0]
+        assert (request["session_name"], request["tags"]) == ("Math", ["a", "b"])
+
+
+def test_finalize_runs_the_ingest_safety_net_for_every_outcome():
+    for outcome in ("completed", "aborted", "failed"):
+        req = _reg()
+        register_session(req)
+        with patch.object(session_service.session_ingest_service, "enqueue_missing") as me:
+            finalize_session(req.session_id, outcome)
+            finalize_session(req.session_id, outcome)
+        assert [c.args for c in me.call_args_list] == [(req.session_id,)] * 2
+
+
+def test_finalize_runs_the_safety_net_for_a_session_that_completed_itself():
+    req = _reg()
+    register_session(req)
+    session_service.session_store.SessionStore.set_stage(req.session_id, "transcribe", "done")
+    assert get_status(req.session_id)["state"] == "completed"
+    with patch.object(session_service.session_ingest_service, "enqueue_missing") as me:
+        assert finalize_session(req.session_id, "aborted")["state"] == "completed"
+    me.assert_called_once_with(req.session_id)
+
+
+def test_list_sessions_can_be_limited_to_ingested_sessions():
+    plain = _reg()
+    register_session(plain)
+    sid = _indexed_session()
+    page = list_sessions(limit=10, offset=0, ingested_only=True)
+    assert [s["session_id"] for s in page["sessions"]] == [sid]
+    assert page["total"] == 1
+    assert list_sessions(limit=10, offset=0)["total"] == 2
+
+
+def _http():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api.v1.endpoints import sessions as sessions_api
+
+    app = FastAPI()
+    app.include_router(sessions_api.router, prefix="/api/v1/sessions")
+    return TestClient(app)
+
+
+def test_routes_map_ingest_errors():
+    http = _http()
+    ingest = session_service.session_ingest_service
+    assert http.get("/api/v1/sessions/nope/ingest").status_code == 404
+
+    sid = _indexed_session(status="failed")
+    body = http.get(f"/api/v1/sessions/{sid}/ingest").json()
+    assert (body["status"], body["artifacts"]["transcript"]["status"]) == ("failed", "failed")
+    with patch.object(ingest, "enabled", return_value=False):
+        assert http.post(f"/api/v1/sessions/{sid}/reingest").status_code == 409
+
+    listed = http.get("/api/v1/sessions", params={"limit": 5, "ingested_only": True}).json()
+    assert [s["session_id"] for s in listed["sessions"]] == [sid]
+
+
+def test_delete_route_refuses_while_indexing():
+    sid = _indexed_session(status="in_progress")
+    assert _http().delete(f"/api/v1/sessions/{sid}").status_code == 409
+
+
+def test_a_locked_content_search_folder_fails_the_delete_with_503():
+    """Windows: an open handle or antivirus on class-sessions/<id> surfaces as a Content Search error."""
+    from utils.content_search_client import ContentSearchError
+
+    sid = _indexed_session()
+    locked = ContentSearchError("Internal processing error: [WinError 32] The process cannot access the file")
+    with patch.object(session_service.session_ingest_service.ContentSearchClient, "delete_session",
+                      side_effect=locked):
+        res = _http().delete(f"/api/v1/sessions/{sid}")
+    assert res.status_code == 503
+    assert "WinError 32" in res.json()["detail"]
+    assert session_service.session_store.SessionStore.get(sid) is not None

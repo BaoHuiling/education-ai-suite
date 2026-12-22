@@ -16,6 +16,7 @@ export interface FeatureDescriptor {
   mode?: string;
   chunking?: boolean;
   diarization?: boolean;
+  session_ingest?: boolean;
 }
 
 interface FeatureConfigState {

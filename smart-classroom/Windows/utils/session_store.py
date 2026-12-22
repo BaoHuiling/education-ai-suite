@@ -1,5 +1,6 @@
 import os
 import json
+import logging
 import sqlite3
 from datetime import datetime, timezone
 from threading import Lock
@@ -7,7 +8,11 @@ from threading import Lock
 from utils.pipeline_catalog import ALL_STAGES, SETTLED_STAGE_STATUSES
 from utils.session_paths import SessionPaths
 
+logger = logging.getLogger(__name__)
+
 _DB_FILE = "sessions.db"
+
+_INGESTED_WHERE = " WHERE ingest IS NOT NULL AND ingest NOT IN ('', '{}', 'null')"
 
 
 class SessionStore:
@@ -54,7 +59,10 @@ class SessionStore:
                 updated_at      TEXT,
                 request         TEXT,
                 cancel_requested INTEGER DEFAULT 0,
-                last_heartbeat  TEXT
+                last_heartbeat  TEXT,
+                session_name    TEXT,
+                tags            TEXT,
+                ingest          TEXT
             )
             """
         )
@@ -68,11 +76,18 @@ class SessionStore:
             conn.execute("ALTER TABLE sessions ADD COLUMN cancel_requested INTEGER DEFAULT 0")
         if "last_heartbeat" not in existing:
             conn.execute("ALTER TABLE sessions ADD COLUMN last_heartbeat TEXT")
+        if "session_name" not in existing:
+            conn.execute("ALTER TABLE sessions ADD COLUMN session_name TEXT")
+        if "tags" not in existing:
+            conn.execute("ALTER TABLE sessions ADD COLUMN tags TEXT")
+        if "ingest" not in existing:
+            conn.execute("ALTER TABLE sessions ADD COLUMN ingest TEXT")
 
     @classmethod
     def create(cls, session_id: str, request: dict, stages: list) -> dict:
         with cls._lock:
             now = _now_iso()
+            name = (request.get("session_name") or "").strip()
             state = {
                 "session_id": session_id,
                 "state": "pending",
@@ -83,6 +98,9 @@ class SessionStore:
                 "started_at": now,
                 "updated_at": now,
                 "request": request,
+                "session_name": f"{name}_{session_id}" if name else default_session_name(session_id),
+                "tags": list(request.get("tags") or []),
+                "ingest": None,
             }
             for s in stages:
                 state["stages"][s] = "pending"
@@ -143,12 +161,31 @@ class SessionStore:
 
     @classmethod
     def set_stage(cls, session_id: str, stage: str, status: str) -> dict | None:
+        completed = []
+
         def apply(state):
             if stage in state["stages"]:
                 state["stages"][stage] = status
             if status in ("running", "done", "failed"):
                 state["current_stage"] = stage
+            was_completed = state.get("state") == "completed"
             cls._apply_derived_state(state)
+            if not was_completed and state.get("state") == "completed":
+                completed.append(True)
+
+        state = cls._mutate(session_id, apply)
+        if completed:
+            _enqueue_missing_ingest(session_id)
+        return state
+
+    @classmethod
+    def set_ingest(cls, session_id: str, artifact: str, **fields) -> dict | None:
+        """Merge `fields` into one artifact's entry in the `ingest` column. Leaves the session
+        state alone: ingest outcomes never complete or fail a session."""
+        def apply(state):
+            ingest = dict(state.get("ingest") or {})
+            ingest[artifact] = {**(ingest.get(artifact) or {}), **fields, "updated_at": _now_iso()}
+            state["ingest"] = ingest
 
         return cls._mutate(session_id, apply)
 
@@ -195,14 +232,18 @@ class SessionStore:
         return cls.update(session_id, state="cancelled")
 
     @classmethod
-    def list_all(cls, limit: int | None = None, offset: int = 0) -> list:
+    def list_all(cls, limit: int | None = None, offset: int = 0, ingested_only: bool = False) -> list:
         """Newest first, which is the order the history reads in. `limit=None`
-        returns everything, for callers that need to scan (list_running_sessions)."""
+        returns everything, for callers that need to scan (list_running_sessions).
+        `ingested_only` keeps sessions with at least one ingest record."""
         with cls._lock:
             conn = cls._conn()
             try:
                 cls._create_table(conn)
-                sql = "SELECT * FROM sessions ORDER BY started_at DESC, session_id DESC"
+                sql = "SELECT * FROM sessions"
+                if ingested_only:
+                    sql += _INGESTED_WHERE
+                sql += " ORDER BY started_at DESC, session_id DESC"
                 params: tuple = ()
                 if limit is not None:
                     sql += " LIMIT ? OFFSET ?"
@@ -212,12 +253,15 @@ class SessionStore:
                 conn.close()
 
     @classmethod
-    def count(cls) -> int:
+    def count(cls, ingested_only: bool = False) -> int:
         with cls._lock:
             conn = cls._conn()
             try:
                 cls._create_table(conn)
-                return conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+                sql = "SELECT COUNT(*) FROM sessions"
+                if ingested_only:
+                    sql += _INGESTED_WHERE
+                return conn.execute(sql).fetchone()[0]
             finally:
                 conn.close()
 
@@ -264,8 +308,8 @@ class SessionStore:
             """
             INSERT OR REPLACE INTO sessions
             (session_id, state, current_stage, stages, sources, error, started_at, updated_at, request,
-             cancel_requested, last_heartbeat)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             cancel_requested, last_heartbeat, session_name, tags, ingest)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 state["session_id"],
@@ -279,6 +323,9 @@ class SessionStore:
                 json.dumps(state.get("request"), ensure_ascii=False),
                 state.get("cancel_requested", 0),
                 state.get("last_heartbeat"),
+                state.get("session_name"),
+                json.dumps(state.get("tags") or [], ensure_ascii=False),
+                _json_or_null(state.get("ingest")),
             ),
         )
 
@@ -290,6 +337,7 @@ class SessionStore:
 
 
 def _row_to_dict(row) -> dict:
+    keys = row.keys()
     return {
         "session_id": row["session_id"],
         "state": row["state"],
@@ -300,9 +348,29 @@ def _row_to_dict(row) -> dict:
         "started_at": row["started_at"],
         "updated_at": row["updated_at"],
         "request": json.loads(row["request"] or "{}"),
-        "cancel_requested": row["cancel_requested"] if "cancel_requested" in row.keys() else 0,
-        "last_heartbeat": row["last_heartbeat"] if "last_heartbeat" in row.keys() else None,
+        "cancel_requested": row["cancel_requested"] if "cancel_requested" in keys else 0,
+        "last_heartbeat": row["last_heartbeat"] if "last_heartbeat" in keys else None,
+        "session_name": row["session_name"] if "session_name" in keys else None,
+        "tags": json.loads(row["tags"] or "[]") if "tags" in keys else [],
+        "ingest": json.loads(row["ingest"]) if "ingest" in keys and row["ingest"] else None,
     }
+
+
+def _json_or_null(value):
+    return None if value is None else json.dumps(value, ensure_ascii=False)
+
+
+def _enqueue_missing_ingest(session_id: str) -> None:
+    """Ingest safety net for a session that completed itself; never raises."""
+    try:
+        from services import session_ingest_service
+        session_ingest_service.enqueue_missing(session_id)
+    except Exception:
+        logger.warning(f"[session] {session_id}: enqueue_missing after completion failed", exc_info=True)
+
+
+def default_session_name(session_id: str) -> str:
+    return f"{session_id} {datetime.now().strftime('%Y-%m-%d %H:%M')}"
 
 
 def _now_iso() -> str:
