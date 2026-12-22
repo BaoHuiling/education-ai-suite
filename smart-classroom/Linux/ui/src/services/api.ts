@@ -79,6 +79,7 @@ export interface FeatureDescriptor {
   endpoints?: Record<string, string>;
   mode?: string;
   chunking?: boolean;
+  session_ingest?: boolean;
 }
 
 /**
@@ -1065,6 +1066,106 @@ export async function createSession(): Promise<{ sessionId: string }> {
   });
 }
 
+export type SessionStage = 'transcribe' | 'summarize' | 'mindmap' | 'segmentation' | 'video_analytics';
+export type IngestArtifactStatus = 'pending' | 'queued' | 'in_progress' | 'ready' | 'failed' | 'skipped';
+export type SessionIngestStatus = 'pending' | 'in_progress' | 'ready' | 'failed' | 'skipped';
+
+export interface IngestArtifact {
+  status: IngestArtifactStatus;
+  reason?: string | null;
+  error?: string | null;
+  attempts?: number | null;
+  task_id?: string | null;
+  sha256?: string | null;
+  ingested_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SessionIngest {
+  session_id: string;
+  enabled: boolean;
+  status: SessionIngestStatus;
+  artifacts: Record<string, IngestArtifact>;
+}
+
+export interface ClassSession {
+  session_id: string;
+  session_name: string | null;
+  tags: string[];
+  state: string | null;
+  ingest: Record<string, IngestArtifact> | null;
+  ingest_status: SessionIngestStatus | null;
+  started_at: string | null;
+  updated_at: string | null;
+}
+
+export interface RegisterSessionParams {
+  sessionId: string;
+  stages: SessionStage[];
+  sessionName?: string;
+  tags?: string[];
+}
+
+const SESSIONS_URL = `${BASE_URL}/api/v1/sessions`;
+
+export async function registerSession(params: RegisterSessionParams): Promise<{ session_id: string; already_registered: boolean }> {
+  return safeApiCall(async () => {
+    const res = await fetch(`${SESSIONS_URL}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: params.sessionId,
+        stages: params.stages,
+        session_name: params.sessionName?.trim() || undefined,
+        tags: params.tags ?? [],
+      }),
+    });
+    if (!res.ok) throw new Error(await errorDetail(res, `Failed to register session (${res.status})`));
+    return res.json();
+  });
+}
+
+export async function finalizeSession(
+  sessionId: string,
+  outcome: 'completed' | 'aborted' | 'failed' = 'completed',
+  error?: string,
+): Promise<{ session_id: string; state: string | null; error: string | null }> {
+  return safeApiCall(async () => {
+    const res = await fetch(`${SESSIONS_URL}/${encodeURIComponent(sessionId)}/finalize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outcome, error }),
+    });
+    if (!res.ok) throw new Error(await errorDetail(res, `Failed to finalize session (${res.status})`));
+    return res.json();
+  });
+}
+
+export async function listSessions(): Promise<ClassSession[]> {
+  return safeApiCall(async () => {
+    const res = await fetch(SESSIONS_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error(await errorDetail(res, `Failed to list sessions (${res.status})`));
+    const data = await res.json();
+    return Array.isArray(data?.sessions) ? data.sessions : [];
+  });
+}
+
+export async function getSessionIngest(sessionId: string): Promise<SessionIngest> {
+  return safeApiCall(async () => {
+    const res = await fetch(`${SESSIONS_URL}/${encodeURIComponent(sessionId)}/ingest`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(await errorDetail(res, `Failed to read ingest status (${res.status})`));
+    return res.json();
+  });
+}
+
+export async function reingestSession(sessionId: string): Promise<{ session_id: string; queued: string[] }> {
+  return safeApiCall(async () => {
+    const res = await fetch(`${SESSIONS_URL}/${encodeURIComponent(sessionId)}/reingest`, { method: 'POST' });
+    if (!res.ok) throw new Error(await errorDetail(res, `Failed to retry indexing (${res.status})`));
+    return res.json();
+  });
+}
+
 export async function generateContentSegmentation(sessionId: string): Promise<{ session_id: string }> {
   return safeApiCall(async () => {
     const response = await fetch(`${BASE_URL}/content-segmentation`, {
@@ -1249,6 +1350,20 @@ export interface QAAskParams {
 export interface QAAskResult {
   answer: string;
   sources: QASource[];
+  warning?: string;
+  pendingSessions?: string[];
+}
+
+const CS_INDEXING_PENDING_CODE = 40902;
+
+export class IndexingPendingError extends Error {
+  readonly pendingSessions: string[];
+
+  constructor(message: string, pendingSessions: string[]) {
+    super(message);
+    this.name = 'IndexingPendingError';
+    this.pendingSessions = pendingSessions;
+  }
 }
 
 // Content Search API - Q&A (RAG chatbot over uploaded content)
@@ -1265,12 +1380,18 @@ export async function csQaAsk(params: QAAskParams): Promise<QAAskResult> {
   }
 
   const data = await response.json();
+  if (data.code === CS_INDEXING_PENDING_CODE) {
+    const pending = Array.isArray(data.data?.pending_sessions) ? data.data.pending_sessions : [];
+    throw new IndexingPendingError(data.message || 'Sessions are still being indexed', pending);
+  }
   if (data.code !== 20000) {
     throw new Error(data.message || 'Q&A generation failed');
   }
   return {
     answer: data.data?.answer ?? '',
     sources: Array.isArray(data.data?.sources) ? data.data.sources : [],
+    warning: data.data?.warning,
+    pendingSessions: Array.isArray(data.data?.pending_sessions) ? data.data.pending_sessions : undefined,
   };
 }
 
@@ -1341,6 +1462,9 @@ export async function csGetFilesList(): Promise<{
       meta: Record<string, unknown>;
       created_at: string;
       task_id?: string;
+      session_id?: string;
+      session_name?: string;
+      label?: string;
     }>;
   };
   message: string;

@@ -41,8 +41,12 @@ async def lifespan(app: FastAPI):
     _mount_spa(app)
     from utils.session_store import SessionStore
     SessionStore.recover_after_restart()
+    from services import session_ingest_service
+    session_ingest_service.recover_after_restart()
     yield
     # Shutdown: drain in-flight capability work and release device (GPU) memory.
+    from services import session_ingest_service
+    session_ingest_service.stop()
     from api.proxy import close_proxy_client
     await close_proxy_client(app)
     from model_manager import ModelManager

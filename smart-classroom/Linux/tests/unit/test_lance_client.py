@@ -97,6 +97,15 @@ def test_filter_semantics(client, filters, mode):
     assert set(got["ids"][0]) == expected
 
 
+@pytest.mark.parametrize("filters", [f for f, m in FILTERS if m == "or"], ids=str)
+def test_get_ids_matches_filter_semantics(client, filters):
+    rows = _rows(40)
+    client.insert(rows, COLL)
+    expected = {str(r["id"]) for r in rows if _expected(r["meta"], filters)}
+    got = client.get_ids(COLL, filters)
+    assert len(got) == len(expected) and set(got) == expected
+
+
 def test_distances_are_exact_cosine_and_sorted(client):
     rows = _rows(50)
     client.insert(rows, COLL)
@@ -136,6 +145,7 @@ def test_empty_collection(client):
     assert client.query(COLL, [[0.1] * 16], {"type": "video"}, 5) == {"ids": [[]], "metadatas": [[]], "distances": [[]]}
     assert client.query_all(COLL) == []
     assert client.get(["1"], ["meta"], COLL) == []
+    assert client.get_ids(COLL, {"type": "video"}) == []
     assert client.delete(["1"], COLL) == {"delete_count": 1}
     assert client.count(COLL) == 0
     assert client.ping()

@@ -24,6 +24,7 @@ interface FileEntry {
   created_at: string;
   task_id?: string;
   ocr_text_key?: string;
+  label?: string;
 }
 
 interface FileListResponse {
@@ -400,8 +401,8 @@ const FileManager: React.FC<FileManagerProps> = ({ onBack }) => {
                     <tr key={file.file_hash}>
                       <td>
                         <div className="fm-file-info">
-                          <span className="fm-file-name" title={file.file_name}>
-                            <span className="fm-file-name-text">{file.file_name}</span>
+                          <span className="fm-file-name" title={file.label ?? file.file_name}>
+                            <span className="fm-file-name-text">{file.label ?? file.file_name}</span>
                             {file.ocr_text_key && (
                               <img
                                 src={handwrittenIcon}

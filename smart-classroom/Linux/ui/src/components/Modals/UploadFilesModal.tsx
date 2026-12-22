@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import Modal from './Modal';
+import SessionMetaFields from '../Inputs/SessionMetaFields';
 import '../../assets/css/UploadFilesModal.css';
 import folderIcon from '../../assets/images/folder.svg';
 import {
@@ -8,8 +9,11 @@ import {
   uploadVideo,
   storeAudioDuration,
   createSession,
+  registerSession,
+  finalizeSession,
   startPipelineMonitoring,
-  BACKEND_UNAVAILABLE_MESSAGE
+  BACKEND_UNAVAILABLE_MESSAGE,
+  type SessionStage,
 } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../redux/hooks';
 import {
@@ -33,6 +37,8 @@ import {
   setMonitoringActive,
   setMonitoringPaused,
   setUploadedVideoFiles,
+  setSessionMeta,
+  armSessionFinalize,
 } from '../../redux/slices/uiSlice';
 import { resetTranscript } from '../../redux/slices/transcriptSlice';
 import { resetSummary } from '../../redux/slices/summarySlice';
@@ -54,6 +60,8 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
   const [frontCameraPath, setFrontCameraPath] = useState<File | null>(null);
   const [rearCameraPath, setRearCameraPath] = useState<File | null>(null);
   const [boardCameraPath, setBoardCameraPath] = useState<File | null>(null);
+  const [sessionName, setSessionName] = useState('');
+  const [sessionTags, setSessionTags] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   // The same fact as `loading`, kept where handleApply can trust it. `disabled`
@@ -273,6 +281,8 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
     setLoading(true);
     setError(null);
 
+    let registeredSessionId: string | null = null;
+
     try {
       setNotification(t('uploadFiles.creatingSession'));
       const sessionResponse = await createSession();
@@ -283,6 +293,20 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
       dispatch(markSessionStart());
       dispatch(setMonitoringPaused(false));
       dispatch(setMonitoringActive(true));
+
+      const stages: SessionStage[] = [];
+      if (hasAudioFile && featureGuard.hasFeature('asr')) stages.push('transcribe');
+      if (hasAudioFile && featureGuard.hasFeature('summary')) stages.push('summarize');
+      if (hasVideoFiles && hasVideoAnalyticsFeature) stages.push('video_analytics');
+      if (stages.length > 0) {
+        try {
+          await registerSession({ sessionId, stages, sessionName, tags: sessionTags });
+          registeredSessionId = sessionId;
+        } catch (registerError) {
+          console.warn('⚠️ Could not register session; it will not be indexed:', registerError);
+        }
+      }
+      dispatch(setSessionMeta({ name: sessionName.trim(), tags: sessionTags }));
 
       if (hasAudioFile) {
         setNotification(t('uploadFiles.uploadingAudio'));
@@ -419,6 +443,8 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
         finalMessage: finalNotification
       });
 
+      if (registeredSessionId) dispatch(armSessionFinalize(registeredSessionId));
+
       loadingRef.current = false;
       setLoading(false);
 
@@ -435,6 +461,11 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
       setError(describeError(err));
       setNotification('');
       dispatch(processingFailed());
+      if (registeredSessionId) {
+        finalizeSession(registeredSessionId, 'failed', errorReason(err) || undefined).catch((e) =>
+          console.warn('Could not close the failed session:', e)
+        );
+      }
       loadingRef.current = false;
       setLoading(false);
     }
@@ -446,6 +477,16 @@ const UploadFilesModal: React.FC<UploadFilesModalProps> = ({ isOpen, onClose, fe
         <h2>{t('uploadFiles.title')}</h2>
         <hr className="modal-title-line" />
         <div className="modal-body">
+
+          {featureGuard.isSessionIngestEnabled() && (
+            <SessionMetaFields
+              name={sessionName}
+              tags={sessionTags}
+              onNameChange={setSessionName}
+              onTagsChange={setSessionTags}
+              disabled={loading}
+            />
+          )}
 
           {/* Audio upload section - only show if audio features are enabled */}
           {hasAudioFeatures ? (

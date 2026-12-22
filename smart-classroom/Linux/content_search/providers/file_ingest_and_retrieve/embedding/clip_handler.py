@@ -9,6 +9,8 @@ from typing import List, Union
 import numpy as np
 from PIL import Image
 
+from providers.utils.model_utils import cpu_thread_properties
+
 logger = logging.getLogger(__name__)
 
 OPENAI_CLIP_MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
@@ -47,8 +49,9 @@ class CLIPHandler:
 
         core = ov.Core()
         try:
-            self._visual_model = core.compile_model(str(visual_path), self.device)
-            self._text_model = core.compile_model(str(text_path), self.device)
+            properties = cpu_thread_properties(self.device)
+            self._visual_model = core.compile_model(str(visual_path), self.device, properties)
+            self._text_model = core.compile_model(str(text_path), self.device, properties)
         except RuntimeError:
             # The text tower's GatherND has no GPU/NPU kernel, so CPU is the only
             # device that can run both towers.
@@ -56,8 +59,9 @@ class CLIPHandler:
                 raise
             logger.warning(f"CLIP cannot be compiled on {self.device}, falling back to CPU")
             self.device = "CPU"
-            self._visual_model = core.compile_model(str(visual_path), self.device)
-            self._text_model = core.compile_model(str(text_path), self.device)
+            properties = cpu_thread_properties(self.device)
+            self._visual_model = core.compile_model(str(visual_path), self.device, properties)
+            self._text_model = core.compile_model(str(text_path), self.device, properties)
 
         tokenizer_dir = model_dir / "tokenizer"
         if tokenizer_dir.exists():

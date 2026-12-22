@@ -40,6 +40,8 @@ import {
   setFrontCamera,
   setBackCamera,
   setBoardCamera,
+  setSessionMeta,
+  armSessionFinalize,
 } from '../../redux/slices/uiSlice';
 import { resetTranscript, appendTranscriptChunk, finishTranscript, updateSpeakerStats, setFinalTranscript } from '../../redux/slices/transcriptSlice';
 import { resetSummary } from '../../redux/slices/summarySlice';
@@ -52,8 +54,11 @@ import {
   startVideoAnalytics,
   stopVideoAnalytics,
   createSession,
+  registerSession,
+  finalizeSession,
   startPipelineMonitoring,
   checkRecordedVideos,
+  type SessionStage,
 } from '../../services/api';
 import Toast from '../common/Toast';
 import { RealtimeMicSession } from '../../services/realtimeMic';
@@ -96,6 +101,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({ projectName, featureGuard, onView
   const micSessionRef = useRef<RealtimeMicSession | null>(null);
   const liveSegmentsRef = useRef<Array<{ speaker: string; text: string; start: number; end: number }>>([]);
   const recordStartMsRef = useRef<number>(0);
+  const registeredSessionRef = useRef<string | null>(null);
   const summaryEnabled = useAppSelector((s) => s.ui.summaryEnabled);
   const summaryLoading = useAppSelector((s) => s.ui.summaryLoading);
   const mindmapEnabled = useAppSelector((s) => s.ui.mindmapEnabled);
@@ -587,6 +593,26 @@ const HeaderBar: React.FC<HeaderBarProps> = ({ projectName, featureGuard, onView
       dispatch(setMonitoringPaused(false));
       dispatch(setMonitoringActive(true));
 
+      registeredSessionRef.current = null;
+      const stages: SessionStage[] = [];
+      if (withMic && featureGuard.hasFeature('asr')) stages.push('transcribe');
+      if (withMic && featureGuard.hasFeature('summary')) stages.push('summarize');
+      if (withCameras) stages.push('video_analytics');
+      if (stages.length > 0) {
+        try {
+          await registerSession({
+            sessionId: sharedSessionId,
+            stages,
+            sessionName: settings.sessionName,
+            tags: settings.tags,
+          });
+          registeredSessionRef.current = sharedSessionId;
+        } catch (registerError) {
+          console.warn('⚠️ Could not register session; it will not be indexed:', registerError);
+        }
+      }
+      dispatch(setSessionMeta({ name: settings.sessionName?.trim() ?? '', tags: settings.tags ?? [] }));
+
       if (withMic) {
         dispatch(setUploadedAudioPath('MICROPHONE'));
         dispatch(startTranscription());
@@ -637,6 +663,12 @@ const HeaderBar: React.FC<HeaderBarProps> = ({ projectName, featureGuard, onView
       setErrorMsg(t('errors.failedToStartRecording'));
       dispatch(processingFailed());
       dispatch(setIsRecording(false));
+      const failedSessionId = registeredSessionRef.current;
+      registeredSessionRef.current = null;
+      if (failedSessionId) {
+        finalizeSession(failedSessionId, 'failed', error instanceof Error ? error.message : undefined)
+          .catch((e) => console.warn('Could not close the failed session:', e));
+      }
       // Rethrown after the cleanup: the modal is still open and covering this
       // banner, so it is the surface that has to report the failure — and it
       // stays open, with Start live again, rather than closing on an error.
@@ -822,6 +854,11 @@ const HeaderBar: React.FC<HeaderBarProps> = ({ projectName, featureGuard, onView
       dispatch(setVideoStatus(hasVideoCapability ? 'ready' : 'no-config'));
       dispatch(setProcessingMode(null));
       dispatch(setUploadedAudioPath(''));
+    } finally {
+      if (sessionId && registeredSessionRef.current === sessionId) {
+        dispatch(armSessionFinalize(sessionId));
+      }
+      registeredSessionRef.current = null;
     }
   };
 

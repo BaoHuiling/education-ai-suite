@@ -112,6 +112,11 @@ class TextGenHandler:
         return self._max_concurrency
 
     @property
+    def busy(self) -> bool:
+        runner = self._runner
+        return runner is not None and runner.busy
+
+    @property
     def tokenizer(self):
         self._get_runner()
         return self._vlm.tokenizer

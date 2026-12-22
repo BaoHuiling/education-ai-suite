@@ -640,6 +640,49 @@
     "download": "Download {{name}}",
     "closePreview": "Close preview"
   },
+  "sessionMeta": {
+    "name": "Session name",
+    "namePlaceholder": "Optional — defaults to the session ID and start time",
+    "tags": "Tags",
+    "tagsPlaceholder": "Add a tag and press Enter",
+    "tagLimit": "Up to {{max}} tags",
+    "removeTag": "Remove tag {{tag}}"
+  },
+  "sessionIngest": {
+    "status": {
+      "pending": "Waiting to index",
+      "in_progress": "Indexing…",
+      "ready": "Indexed",
+      "failed": "Indexing failed",
+      "skipped": "Not indexed"
+    },
+    "artifact": {
+      "pending": "Waiting",
+      "queued": "Queued",
+      "in_progress": "Indexing…",
+      "ready": "Saved",
+      "failed": "Failed",
+      "already_exists": "Already exists"
+    },
+    "artifactName": {
+      "transcript": "Transcript",
+      "summary": "Summary"
+    },
+    "artifactHint": {
+      "pending": "{{artifact}} will be indexed once it is ready.",
+      "ready": "{{artifact}} is indexed and available in Search and Q&A.",
+      "failed": "{{artifact}} indexing failed. Select Retry to try again.",
+      "failedDetail": "{{artifact}} indexing failed: {{detail}}\nSelect Retry to try again.",
+      "already_exists": "{{artifact}} already indexed in Content Search."
+    },
+    "retry": "Retry",
+    "retrying": "Retrying…",
+    "retryFailed": "Retry failed: {{detail}}",
+    "filterBySession": "Filter by session:",
+    "allSessions": "All sessions",
+    "stillIndexing": "Session {{names}} is still being indexed. Try again shortly.",
+    "searchIncomplete": "Session {{names}} is still being indexed; results may be incomplete.",
+    "answerIncomplete": "Not covered yet: session {{names}} is still being indexed."
   "coursePrep": {
     "title": "Course Preparation",
     "loading": "Loading…",

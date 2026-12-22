@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from providers.utils.model_utils import is_model_ready
+from providers.utils.model_utils import cpu_thread_properties, is_model_ready
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +66,7 @@ def get_document_embedding_model():
             device=run_device,
             query_instruction="query: ",
             text_instruction="passage: ",
+            properties=cpu_thread_properties(run_device),
         )
 
         logger.info(f"Document embedding model initialized: {doc_model_path} on {run_device}")

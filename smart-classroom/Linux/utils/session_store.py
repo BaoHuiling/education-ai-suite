@@ -51,7 +51,10 @@ class SessionStore:
                 updated_at      TEXT,
                 request         TEXT,
                 cancel_requested INTEGER DEFAULT 0,
-                last_heartbeat  TEXT
+                last_heartbeat  TEXT,
+                session_name    TEXT,
+                tags            TEXT,
+                ingest          TEXT
             )
             """
         )
@@ -66,6 +69,12 @@ class SessionStore:
             conn.execute("ALTER TABLE sessions ADD COLUMN cancel_requested INTEGER DEFAULT 0")
         if "last_heartbeat" not in existing:
             conn.execute("ALTER TABLE sessions ADD COLUMN last_heartbeat TEXT")
+        if "session_name" not in existing:
+            conn.execute("ALTER TABLE sessions ADD COLUMN session_name TEXT")
+        if "tags" not in existing:
+            conn.execute("ALTER TABLE sessions ADD COLUMN tags TEXT")
+        if "ingest" not in existing:
+            conn.execute("ALTER TABLE sessions ADD COLUMN ingest TEXT")
         conn.commit()
 
     @classmethod
@@ -73,6 +82,7 @@ class SessionStore:
         with cls._lock:
             cls._init_table()
             now = _now_iso()
+            name = (request.get("session_name") or "").strip()
             state = {
                 "session_id": session_id,
                 "state": "pending",
@@ -83,6 +93,9 @@ class SessionStore:
                 "started_at": now,
                 "updated_at": now,
                 "request": request,
+                "session_name": f"{name}_{session_id}" if name else default_session_name(session_id),
+                "tags": list(request.get("tags") or []),
+                "ingest": None,
             }
             for s in stages:
                 state["stages"][s] = "pending"
@@ -135,6 +148,23 @@ class SessionStore:
             if status in ("running", "done", "failed"):
                 state["current_stage"] = stage
             state["updated_at"] = _now_iso()
+            cls._upsert(state)
+            return dict(state)
+
+    @classmethod
+    def set_ingest(cls, session_id: str, artifact: str, **fields) -> dict | None:
+        """Merge `fields` into one artifact's entry in the `ingest` column."""
+        with cls._lock:
+            state = cls._states.get(session_id)
+            if state is None:
+                row = cls._select(session_id)
+                if row is None:
+                    return None
+                state = _row_to_dict(row)
+                cls._states[session_id] = state
+            ingest = dict(state.get("ingest") or {})
+            ingest[artifact] = {**(ingest.get(artifact) or {}), **fields, "updated_at": _now_iso()}
+            state["ingest"] = ingest
             cls._upsert(state)
             return dict(state)
 
@@ -203,8 +233,8 @@ class SessionStore:
                 """
                 INSERT OR REPLACE INTO sessions
                 (session_id, state, current_stage, stages, sources, error, started_at, updated_at, request,
-                 cancel_requested, last_heartbeat)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 cancel_requested, last_heartbeat, session_name, tags, ingest)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     state["session_id"],
@@ -218,6 +248,9 @@ class SessionStore:
                     json.dumps(state.get("request"), ensure_ascii=False),
                     state.get("cancel_requested", 0),
                     state.get("last_heartbeat"),
+                    state.get("session_name"),
+                    json.dumps(state.get("tags") or [], ensure_ascii=False),
+                    _json_or_null(state.get("ingest")),
                 ),
             )
             conn.commit()
@@ -237,6 +270,7 @@ class SessionStore:
 
 
 def _row_to_dict(row) -> dict:
+    keys = row.keys()
     return {
         "session_id": row["session_id"],
         "state": row["state"],
@@ -247,9 +281,20 @@ def _row_to_dict(row) -> dict:
         "started_at": row["started_at"],
         "updated_at": row["updated_at"],
         "request": json.loads(row["request"] or "{}"),
-        "cancel_requested": row["cancel_requested"] if "cancel_requested" in row.keys() else 0,
-        "last_heartbeat": row["last_heartbeat"] if "last_heartbeat" in row.keys() else None,
+        "cancel_requested": row["cancel_requested"] if "cancel_requested" in keys else 0,
+        "last_heartbeat": row["last_heartbeat"] if "last_heartbeat" in keys else None,
+        "session_name": row["session_name"] if "session_name" in keys else None,
+        "tags": json.loads(row["tags"] or "[]") if "tags" in keys else [],
+        "ingest": json.loads(row["ingest"]) if "ingest" in keys and row["ingest"] else None,
     }
+
+
+def _json_or_null(value):
+    return None if value is None else json.dumps(value, ensure_ascii=False)
+
+
+def default_session_name(session_id: str) -> str:
+    return f"{session_id} {datetime.now().strftime('%Y-%m-%d %H:%M')}"
 
 
 def _now_iso() -> str:

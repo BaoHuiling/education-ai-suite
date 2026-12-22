@@ -10,6 +10,8 @@ import cameraIcon from "../../assets/images/camera-icon.svg";
 import noSearchIcon from "../../assets/images/no-search-icon.svg";
 import { useAppSelector } from "../../redux/hooks";
 import { useFeatureConfig } from "../../hooks/useFeatureConfig";
+import { useClassSessions, sessionLabel, isIndexing } from "../../hooks/useClassSessions";
+import { ingestStatusKey } from "../../hooks/useSessionIngestStatus";
 
 type SectionTab = "search" | "qa";
 type SearchTab = "text" | "image";
@@ -93,6 +95,36 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [isLabelDropdownOpen, setIsLabelDropdownOpen] = useState(false);
 
+  const { sessions, refresh: refreshSessions } = useClassSessions();
+  const [selectedSessions, setSelectedSessions] = useState<string[]>([]);
+  const [isSessionDropdownOpen, setIsSessionDropdownOpen] = useState(false);
+  const sessionBoxRef = useRef<HTMLDivElement>(null);
+  const [indexingWarning, setIndexingWarning] = useState<string | null>(null);
+
+  const sessionName = (id: string) => sessionLabel(sessions.find((s) => s.session_id === id), id);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (sessionBoxRef.current && !sessionBoxRef.current.contains(event.target as Node)) {
+        setIsSessionDropdownOpen(false);
+      }
+    };
+    if (isSessionDropdownOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isSessionDropdownOpen]);
+
+  useEffect(() => {
+    setSelectedSessions((prev) => prev.filter((id) => sessions.some((s) => s.session_id === id)));
+  }, [sessions]);
+
+  const toggleSession = useCallback((sessionId: string) => {
+    setSelectedSessions((prev) =>
+      prev.includes(sessionId) ? prev.filter((s) => s !== sessionId) : [...prev, sessionId]
+    );
+  }, []);
+
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (filterBoxRef.current && !filterBoxRef.current.contains(event.target as Node)) {
@@ -120,6 +152,8 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
       setImagePreview(null);
       setSelectedTypes(new Set(["document", "image", "video"]));
       setSelectedLabels([]);
+      setSelectedSessions([]);
+      setIndexingWarning(null);
       setMaxResults(DEFAULT_MAX_RESULTS);
       setSearchResults([]);
       setShowResults(false);
@@ -257,6 +291,17 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
       if (selectedLabels.length > 0) {
         filter.tags = selectedLabels;
       }
+      setIndexingWarning(null);
+      if (selectedSessions.length > 0) {
+        filter.session_id = selectedSessions;
+        const latest = await refreshSessions();
+        const indexing = latest.filter((s) => selectedSessions.includes(s.session_id) && isIndexing(s));
+        if (indexing.length > 0) {
+          setIndexingWarning(t("sessionIngest.searchIncomplete", {
+            names: indexing.map((s) => sessionLabel(s, s.session_id)).join(", "),
+          }));
+        }
+      }
       let results: CsSearchResult[];
       if (activeTab === "text") {
         results = await csSearch({
@@ -294,6 +339,8 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
     clearImage();
     setSelectedTypes(new Set(["document", "image", "video"]));
     setSelectedLabels([]);
+    setSelectedSessions([]);
+    setIndexingWarning(null);
     setMaxResults(DEFAULT_MAX_RESULTS);
     setSearchResults([]);
     setShowResults(false);
@@ -559,6 +606,56 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
               </div>
             </div> 
 
+            {sessions.length > 0 && (
+              <div className={`cs-search-filter-section ${!hasSelectedType || !hasValidInput ? "cs-search-filter-disabled" : ""}`}>
+                <div className="cs-search-filter-label">{t("sessionIngest.filterBySession")}</div>
+                <div
+                  ref={sessionBoxRef}
+                  className="cs-search-filter-box"
+                  onClick={() => {
+                    if (!hasSelectedType || !hasValidInput) return;
+                    if (!isSessionDropdownOpen) refreshSessions();
+                    setIsSessionDropdownOpen(!isSessionDropdownOpen);
+                  }}
+                >
+                  <div className="cs-search-filter-chips">
+                    {selectedSessions.map((id) => (
+                      <span key={id} className="cs-search-chip">
+                        {sessionName(id)}
+                        <button
+                          className="cs-search-chip-remove"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSession(id);
+                          }}
+                          disabled={!hasSelectedType || !hasValidInput}
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  {isSessionDropdownOpen && hasSelectedType && hasValidInput && (
+                    <div className="cs-search-filter-dropdown" onClick={(e) => e.stopPropagation()}>
+                      {sessions.map((s) => (
+                        <label key={s.session_id} className="cs-search-filter-dropdown-item" title={s.session_id}>
+                          <input
+                            type="checkbox"
+                            checked={selectedSessions.includes(s.session_id)}
+                            onChange={() => toggleSession(s.session_id)}
+                          />
+                          <span>
+                            {sessionLabel(s, s.session_id)}
+                            {isIndexing(s) && ` · ${t(ingestStatusKey(s.ingest_status ?? "pending"))}`}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Top Results */}
             <div className={`cs-search-results-section ${!hasSelectedType || !hasValidInput ? "cs-search-filter-disabled" : ""}`}>
               <div className="cs-search-results-row">
@@ -593,6 +690,13 @@ const SearchSection: React.FC<SearchSectionProps> = ({ disabled }) => {
               </button>
             </div>
             <div className="cs-search-divider" />
+
+            {indexingWarning && (
+              <div className="cs-search-warning-frame">
+                <img className="cs-search-warning-frame-icon" src={infoIcon} alt="info" width="15" height="15" />
+                <span className="cs-search-warning-frame-text">{indexingWarning}</span>
+              </div>
+            )}
 
             {/* Results Section */}
             {hasSearched && showResults && (

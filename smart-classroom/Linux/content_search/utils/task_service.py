@@ -4,6 +4,7 @@
 #
 
 import os
+import threading
 import traceback
 import asyncio
 from pathlib import Path
@@ -23,6 +24,18 @@ OCR_TIMEOUT = 120.0
 OCR_ENABLED = os.getenv("OCR_ENABLED", "false").lower() in ("true", "1", "yes")
 
 VIDEO_SUMMARIZATION_ENABLED = os.getenv("VIDEO_SUMMARIZATION_ENABLED", "true").lower() in ("true", "1", "yes")
+
+SESSION_ARTIFACT_TASK = "session_artifact_ingest"
+
+
+def _session_ingest_max_inflight() -> int:
+    try:
+        return max(1, int(os.getenv("SESSION_INGEST_MAX_INFLIGHT", "1")))
+    except ValueError:
+        return 1
+
+
+_session_ingest_slots = threading.BoundedSemaphore(_session_ingest_max_inflight())
 
 class TaskService:
     @staticmethod
@@ -175,6 +188,19 @@ class TaskService:
 
     @staticmethod
     def execute_worker_logic(task_id: str):
+        with SessionLocal() as db:
+            task = db.query(AITask).filter(AITask.id == task_id).first()
+            task_type = task.task_type if task else None
+        if task_type != SESSION_ARTIFACT_TASK:
+            TaskService._run_task(task_id)
+            return
+        with _session_ingest_slots:
+            with SessionLocal() as db:
+                task_crud.update_task_status(db, task_id, TaskStatus.PROCESSING)
+            TaskService._run_task(task_id)
+
+    @staticmethod
+    def _run_task(task_id: str):
         print(f"[BACKGROUND] Starting Ingest for Task {task_id}", flush=True)
         with SessionLocal() as db:
             task = db.query(AITask).filter(AITask.id == task_id).first()

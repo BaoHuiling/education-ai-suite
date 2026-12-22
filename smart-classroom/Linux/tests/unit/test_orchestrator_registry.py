@@ -62,6 +62,14 @@ def test_request_cancel_no_task_returns_false():
     assert orchestrator.request_cancel("nope") is False
 
 
+def test_completion_runs_the_ingest_safety_net():
+    with patch.object(orchestrator, "Pipeline"), patch.object(
+        orchestrator, "session_store"
+    ), patch.object(orchestrator, "session_ingest_service") as ingest:
+        orchestrator._run_inner("s1", {}, [])
+    ingest.enqueue_missing.assert_called_once_with("s1")
+
+
 def test_concurrency_gate_rejects_when_full():
     _clear()
     # pre-fill 2 running tasks (the limit)

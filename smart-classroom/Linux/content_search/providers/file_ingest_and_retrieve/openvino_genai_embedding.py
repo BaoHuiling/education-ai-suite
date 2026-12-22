@@ -29,6 +29,7 @@ class OpenVINOGenAIEmbedding(BaseEmbedding):
         query_instruction: str = "query: ",
         text_instruction: str = "passage: ",
         embed_batch_size: int = 10,
+        properties: dict | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(embed_batch_size=embed_batch_size, **kwargs)
@@ -50,7 +51,9 @@ class OpenVINOGenAIEmbedding(BaseEmbedding):
         if text_instruction is not None:
             config.embed_instruction = text_instruction
 
-        self._pipe = ov_genai.TextEmbeddingPipeline(str(model_path), device.upper(), config)
+        self._pipe = ov_genai.TextEmbeddingPipeline(
+            str(model_path), device.upper(), config, **(properties or {})
+        )
         self._lock = threading.Lock()
         self._tokenizer_lock = threading.Lock()
 

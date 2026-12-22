@@ -74,6 +74,68 @@
   cursor: not-allowed;
 }
 
+.tabs .tab-item {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs .tab-item.active {
+  background: #e6e7e8;
+  border-bottom-color: var(--color-theme);
+}
+
+.tabs .tab-item > button.active {
+  background: none;
+  border-bottom: none;
+}
+
+.tab-ingest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding-right: 12px;
+  white-space: nowrap;
+}
+
+.tab-ingest-status {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tab-ingest-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.tab-ingest-status--pending .tab-ingest-icon,
+.tab-ingest-status--queued .tab-ingest-icon,
+.tab-ingest-status--in_progress .tab-ingest-icon,
+.tab-ingest-status--already_exists .tab-ingest-icon {
+  filter: brightness(0);
+  opacity: 0.6;
+}
+
+.tabs button.tab-ingest-retry {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #b42318;
+  background: #fee4e2;
+  border: 1px solid #fda29b;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tabs button.tab-ingest-retry:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .tab-spinner {
   display: inline-block;
   width: 14px;

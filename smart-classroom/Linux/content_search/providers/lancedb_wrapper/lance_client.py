@@ -400,6 +400,21 @@ class LanceClientWrapper:
                 results.append(item)
         return results
 
+    def get_ids(self, collection_name: str, filters: dict) -> list:
+        """IDs of every row whose metadata matches `filters` (same syntax as query())."""
+        self.load_collection(collection_name)
+        tbl = self._table(collection_name)
+        if tbl is None:
+            return []
+        sql = _filter_sql(filters, self._meta_columns(tbl))
+        count = tbl.count_rows(sql)
+        if count == 0:
+            return []
+        s = tbl.search()
+        if sql:
+            s = s.where(sql)
+        return [r["id"] for r in s.select(["id"]).limit(count).to_list()]
+
     def query(self, collection_name: str, query_embeddings: list, filters: dict = None, n_results: int = 5,
               list_filter_mode: str = "or"):
         self.load_collection(collection_name)

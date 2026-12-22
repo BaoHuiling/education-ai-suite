@@ -635,6 +635,49 @@
     "download": "下载 {{name}}",
     "closePreview": "关闭预览"
   },
+  "sessionMeta": {
+    "name": "课堂名称",
+    "namePlaceholder": "可选 — 默认为会话 ID 和开始时间",
+    "tags": "标签",
+    "tagsPlaceholder": "输入标签后按回车",
+    "tagLimit": "最多 {{max}} 个标签",
+    "removeTag": "删除标签 {{tag}}"
+  },
+  "sessionIngest": {
+    "status": {
+      "pending": "等待索引",
+      "in_progress": "正在索引…",
+      "ready": "已索引",
+      "failed": "索引失败",
+      "skipped": "未索引"
+    },
+    "artifact": {
+      "pending": "等待中",
+      "queued": "排队中",
+      "in_progress": "正在索引…",
+      "ready": "已保存",
+      "failed": "失败",
+      "already_exists": "已存在"
+    },
+    "artifactName": {
+      "transcript": "转录",
+      "summary": "摘要"
+    },
+    "artifactHint": {
+      "pending": "{{artifact}}生成后将建立索引。",
+      "ready": "{{artifact}}已建立索引，可在搜索和问答中使用。",
+      "failed": "{{artifact}}索引失败。请点击“重试”再试一次。",
+      "failedDetail": "{{artifact}}索引失败：{{detail}}\n请点击“重试”再试一次。",
+      "already_exists": "{{artifact}}已在内容搜索中建立索引。"
+    },
+    "retry": "重试",
+    "retrying": "正在重试…",
+    "retryFailed": "重试失败：{{detail}}",
+    "filterBySession": "按会话筛选：",
+    "allSessions": "全部会话",
+    "stillIndexing": "会话 {{names}} 仍在索引中，请稍后再试。",
+    "searchIncomplete": "会话 {{names}} 仍在索引中，结果可能不完整。",
+    "answerIncomplete": "尚未涵盖：会话 {{names}} 仍在索引中。"
   "coursePrep": {
     "title": "课前备课",
     "loading": "正在加载…",

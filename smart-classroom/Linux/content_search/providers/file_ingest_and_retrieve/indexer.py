@@ -199,6 +199,36 @@ class Indexer:
             return None, []
         return res, all_ids
 
+    def delete_by_meta(self, filters: dict) -> list:
+        """Delete every entry whose metadata matches `filters` (search filter syntax), in both collections."""
+        removed = []
+        targets = (
+            (self.visual_db_inited, self.visual_collection_name, self.visual_id_map),
+            (self.document_db_inited, self.document_collection_name, self.document_id_map),
+        )
+        for inited, collection_name, id_map in targets:
+            if not inited:
+                continue
+            ids = self.client.get_ids(collection_name=collection_name, filters=filters)
+            if not ids:
+                continue
+            self.client.delete(collection_name=collection_name, ids=ids)
+            self._forget_ids(id_map, ids)
+            removed.extend(ids)
+        if removed:
+            self._forget_ids(self.video_summary_id_map, removed)
+        return removed
+
+    @staticmethod
+    def _forget_ids(id_map, ids):
+        gone = {str(i) for i in ids}
+        for file_path, file_ids in list(id_map.items()):
+            remaining = [i for i in file_ids if str(i) not in gone]
+            if remaining:
+                id_map[file_path] = remaining
+            else:
+                del id_map[file_path]
+
     def delete_by_ids(self, ids):
         """Delete specific entries by their IDs and update id_maps accordingly.
 

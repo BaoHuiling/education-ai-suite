@@ -11,6 +11,7 @@ consistent.
 """
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Optional, Union
@@ -62,6 +63,21 @@ def _read_json(path: Path) -> Optional[dict]:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def cpu_thread_properties(device: str) -> dict:
+    """OpenVINO compile properties capping CPU inference threads to ``INGEST_CPU_THREADS``.
+
+    Empty when the cap is unset (0) or the device is not the CPU, where the
+    property does not apply.
+    """
+    try:
+        threads = int(os.getenv("INGEST_CPU_THREADS", "0"))
+    except ValueError:
+        return {}
+    if threads <= 0 or str(device).upper() != "CPU":
+        return {}
+    return {"INFERENCE_NUM_THREADS": threads}
 
 
 def resolve_model_max_length(

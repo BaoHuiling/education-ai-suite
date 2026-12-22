@@ -276,6 +276,16 @@
   padding-left: 4px;
 }
 
+.cs-qa-warning {
+  max-width: 88%;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-left: 3px solid #f0a020;
+  background: #fff8e6;
+  color: #8a5300;
+  font-size: 11px;
+}
+
 .cs-qa-sources-label {
   font-size: 11px;
   font-weight: 600;

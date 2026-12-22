@@ -8,6 +8,8 @@ import type { CameraUrls } from './cameraStorage';
 /** Everything a live session is started with. */
 export interface RecordingSettings extends CameraUrls {
   microphone: string;
+  sessionName?: string;
+  tags?: string[];
 }
 
 // /devices reports "audio=<name>", and ffmpeg is handed "audio={mic_device}"

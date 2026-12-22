@@ -11,6 +11,7 @@ import MetricsPoller from './components/common/MetricsPoller';
 import { getSettings, pingBackend } from './services/api';
 import { useVideoPipelineMonitor } from "../src/redux/videoMonitor";
 import { useAudioPipeline } from './redux/useAudioPipeline';
+import { useSessionFinalize } from './hooks/useSessionFinalize';
 import { useTranslation } from 'react-i18next';
 import { useFeatureConfig } from './hooks/useFeatureConfig';
   
@@ -30,6 +31,7 @@ const App: React.FC = () => {
   // Both pipelines are driven from here, not from the panels that display them,
   // so they keep running while the user moves around the UI.
   useAudioPipeline();
+  useSessionFinalize();
 
   // Load feature configuration
   const { guard, loaded: featuresLoaded, loading: featuresLoading, error: featuresError } = useFeatureConfig();

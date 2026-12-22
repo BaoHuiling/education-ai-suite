@@ -23,6 +23,7 @@ class SearchService:
         self.retrieval_url = f"{self.base_url}/v1/retrieval"
         self.get_url = f"{self.base_url}/v1/dataprep/get"
         self.delete_url = f"{self.base_url}/v1/dataprep/delete"
+        self.delete_by_meta_url = f"{self.base_url}/v1/dataprep/delete_by_meta"
         self.id_maps_url = f"{self.base_url}/v1/dataprep/list"
 
         self.default_bucket = getattr(settings, "STORAGE_DEFAULT_BUCKET", None) or os.getenv("STORAGE_BUCKET", "content-search")
@@ -122,5 +123,16 @@ class SearchService:
             except Exception as e:
                 logger.error(f"Error fetching id_maps from indexer service: {str(e)}")
                 return {"visual": {}, "document": {}, "video_summary": {}}
+
+    async def delete_by_meta(self, filters: dict) -> dict:
+        """Delete every vector whose metadata matches `filters` (retrieval filter syntax)."""
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.post(self.delete_by_meta_url, json={"filter": filters}, timeout=60.0)
+                response.raise_for_status()
+                return response.json()
+            except Exception as e:
+                logger.error(f"Error deleting by metadata {filters}: {str(e)}")
+                return {"error": str(e)}
 
 search_service = SearchService()

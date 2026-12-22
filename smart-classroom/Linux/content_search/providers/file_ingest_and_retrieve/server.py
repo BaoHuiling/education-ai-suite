@@ -33,7 +33,7 @@ from fastapi.responses import JSONResponse
 import os
 
 from pydantic import BaseModel, field_validator
-from typing import Optional, Dict, Union
+from typing import Optional, Dict, List, Union
 
 import asyncio
 import tempfile
@@ -86,6 +86,11 @@ class IngestTextRequest(_IngestRequestBase):
     file_path: Optional[str] = None
     text: str
     meta: dict = {}
+
+_MetaValue = Union[str, int, float, bool]
+
+class DeleteByMetaRequest(BaseModel):
+    filter: Dict[str, Union[_MetaValue, List[_MetaValue]]]
 
 app = FastAPI()
 
@@ -523,6 +528,27 @@ def delete_by_ids(ids: list[str] = Body(..., embed=True)):
         raise http_exc
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error deleting by IDs: {str(e)}")
+
+
+@app.post("/v1/dataprep/delete_by_meta")
+def delete_by_meta(request: DeleteByMetaRequest):
+    """
+    Delete every entry whose metadata matches `filter`, in both collections.
+
+    `filter` uses the retrieval syntax, e.g. {"source": "topic-search", "session_id": "s1"}.
+    It must not be empty: that would match the whole database.
+    """
+    if not request.filter or any(v == [] for v in request.filter.values()):
+        raise HTTPException(status_code=400, detail="'filter' and its list values must not be empty.")
+    try:
+        chroma_import.forget_matching(request.filter)
+        removed_ids = indexer.delete_by_meta(request.filter)
+        return JSONResponse(
+            content={"message": f"Deleted {len(removed_ids)} entries.", "removed_ids": removed_ids},
+            status_code=200,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error deleting by metadata: {str(e)}")
 
 
 @app.delete("/v1/dataprep/delete_all")

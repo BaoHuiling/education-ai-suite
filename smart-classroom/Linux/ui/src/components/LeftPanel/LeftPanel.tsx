@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 import VideoStream from "./VideoStream";
 import { useContentSegmentation } from "../../redux/useContentSegmentation";
 import { useSearchContent } from "../../redux/useSearchContent";
+import { useSessionIngestStatus } from "../../hooks/useSessionIngestStatus";
+import ArtifactIngestStatus from "../Display/ArtifactIngestStatus";
 import type { FeatureGuard } from "../../utils/featureGuards";
 import type { Tab } from "../../redux/slices/uiSlice";
 
@@ -44,6 +46,7 @@ const LeftPanel: React.FC<LeftPanelProps> = ({ featureGuard }) => {
   const hasMindmap = featureGuard.hasFeature('mindmap');
   const hasTopicSegmentation = featureGuard.hasFeature('topic_segmentation');
   const hasVideoAnalytics = featureGuard.hasFeature('video_analytics');
+  const ingest = useSessionIngestStatus(sessionId, featureGuard.hasFeature('content_search'));
 
   // CRITICAL: This hook handles auto-triggering content-segmentation with duration validation
   useContentSegmentation();
@@ -179,25 +182,31 @@ const LeftPanel: React.FC<LeftPanelProps> = ({ featureGuard }) => {
       <div className="tabs">
         {/* Transcripts tab - always show if ASR is enabled */}
         {hasASR && (
-          <button
-            className={activeTab === "transcripts" ? "active" : ""}
-            onClick={() => dispatch(setActiveTab("transcripts"))}
-          >
-            {t('tabs.transcripts')}
-          </button>
+          <div className={`tab-item${activeTab === "transcripts" ? " active" : ""}`}>
+            <button
+              className={activeTab === "transcripts" ? "active" : ""}
+              onClick={() => dispatch(setActiveTab("transcripts"))}
+            >
+              {t('tabs.transcripts')}
+            </button>
+            <ArtifactIngestStatus ingest={ingest} artifact="transcript" />
+          </div>
         )}
         
         {/* Summary tab - only show if summary feature is enabled */}
         {hasSummary && (
-          <button
-            className={activeTab === "summary" ? "active" : ""}
-            onClick={() => dispatch(setActiveTab("summary"))}
-            disabled={!summaryEnabled}
-            title={summaryEnabled ? t('tabs.summary') : t('tabs.summary') + " available after transcription"}
-          >
-            <span>{t('tabs.summary')}</span>
-            {summaryEnabled && summaryLoading && <span className="tab-spinner" aria-label="loading" />}
-          </button>
+          <div className={`tab-item${activeTab === "summary" ? " active" : ""}`}>
+            <button
+              className={activeTab === "summary" ? "active" : ""}
+              onClick={() => dispatch(setActiveTab("summary"))}
+              disabled={!summaryEnabled}
+              title={summaryEnabled ? t('tabs.summary') : t('tabs.summary') + " available after transcription"}
+            >
+              <span>{t('tabs.summary')}</span>
+              {summaryEnabled && summaryLoading && <span className="tab-spinner" aria-label="loading" />}
+            </button>
+            <ArtifactIngestStatus ingest={ingest} artifact="summary" />
+          </div>
         )}
         
         {/* Mindmap tab - only show if mindmap feature is enabled */}

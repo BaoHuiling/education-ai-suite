@@ -5,6 +5,7 @@ import threading
 from pipeline import Pipeline
 from dto.transcription_dto import TranscriptionRequest
 from dto.audiosource import AudioSource
+from services import session_ingest_service
 from utils.storage_manager import StorageManager
 from utils.session_manager import generate_session_id
 from utils import session_store
@@ -99,6 +100,7 @@ def _run_inner(session_id: str, request: dict, stages: list) -> None:
     try:
         _run_audio_chain(session_id, request, stages)
         session_store.SessionStore.mark_completed(session_id)
+        session_ingest_service.enqueue_missing(session_id)
     except _Cancelled:
         session_store.SessionStore.mark_cancelled(session_id)
     except _OrchestrationError as e:
@@ -120,11 +122,12 @@ def _check_cancel(session_id: str) -> None:
 
 
 def _run_audio_chain(session_id: str, request: dict, stages: list) -> None:
+    """stage_tracker owns the running/done/failed transitions on the session row,
+    and its on_stage_done hook queues the transcript and summary for ingest."""
     pipeline = Pipeline(session_id)
 
     if "transcribe" in stages:
         _check_cancel(session_id)
-        session_store.SessionStore.set_stage(session_id, "transcribe", "running")
         audio_path = request.get("audio_path")
         if not audio_path:
             raise _OrchestrationError("stage transcribe requires audio_path")
@@ -132,33 +135,26 @@ def _run_audio_chain(session_id: str, request: dict, stages: list) -> None:
         _touch_heartbeat(session_id)
         with stage_tracker(session_id, "transcribe"):
             _drain(pipeline.run_transcription(tr))
-        session_store.SessionStore.set_stage(session_id, "transcribe", "done")
         _await_pending_writes()
 
     if "summarize" in stages:
         _check_cancel(session_id)
-        session_store.SessionStore.set_stage(session_id, "summarize", "running")
         _touch_heartbeat(session_id)
         with stage_tracker(session_id, "summarize"):
             _drain(pipeline.run_summarizer())
-        session_store.SessionStore.set_stage(session_id, "summarize", "done")
         _await_pending_writes()
 
     if "mindmap" in stages:
         _check_cancel(session_id)
-        session_store.SessionStore.set_stage(session_id, "mindmap", "running")
         _touch_heartbeat(session_id)
         with stage_tracker(session_id, "mindmap"):
             pipeline.run_mindmap()
-        session_store.SessionStore.set_stage(session_id, "mindmap", "done")
 
     if "segmentation" in stages:
         _check_cancel(session_id)
-        session_store.SessionStore.set_stage(session_id, "segmentation", "running")
         _touch_heartbeat(session_id)
         with stage_tracker(session_id, "segmentation"):
             pipeline.run_content_segmentation()
-        session_store.SessionStore.set_stage(session_id, "segmentation", "done")
 
 
 def _drain(gen) -> None:

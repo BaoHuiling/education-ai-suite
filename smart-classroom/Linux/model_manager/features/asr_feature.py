@@ -4,7 +4,7 @@ from typing import Dict, List, Optional
 
 from fastapi import APIRouter, File, Header, HTTPException, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from components.asr_remote import persist_live_segments
 from dto.transcription_dto import TranscriptionRequest
@@ -12,10 +12,14 @@ from pipeline import Pipeline
 from utils.audio_analyzer_client import AudioAnalyzerClient
 from utils.audio_util import save_audio_file
 from utils.config_loader import config
+from utils.session_manager import PATH_SAFE_SESSION_ID
+from utils.stage_tracker import stage_tracker
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+_TRANSCRIBE_STAGE = "transcribe"
 
 
 @router.post("/upload-audio")
@@ -49,13 +53,14 @@ def upload_audio(file: UploadFile = File(...)):
 @router.post("/transcribe")
 def transcribe_audio(
     request: TranscriptionRequest,
-    x_session_id: Optional[str] = Header(None)
+    x_session_id: Optional[str] = Header(None, pattern=PATH_SAFE_SESSION_ID)
 ):
     pipeline = Pipeline(x_session_id)
 
     def stream_transcription():
-        for chunk_data in pipeline.run_transcription(request):
-            yield json.dumps(chunk_data) + "\n"
+        with stage_tracker(pipeline.session_id, _TRANSCRIBE_STAGE):
+            for chunk_data in pipeline.run_transcription(request):
+                yield json.dumps(chunk_data) + "\n"
 
     response = StreamingResponse(stream_transcription(), media_type="application/json")
     response.headers["X-Session-ID"] = pipeline.session_id
@@ -63,7 +68,7 @@ def transcribe_audio(
 
 
 class LiveTranscriptRequest(BaseModel):
-    session_id: str
+    session_id: str = Field(pattern=PATH_SAFE_SESSION_ID)
     segments: List[dict]
     language: Optional[str] = None
 
@@ -81,7 +86,8 @@ def persist_live_transcript(request: LiveTranscriptRequest):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No transcript segments provided.",
         )
-    result = persist_live_segments(request.session_id, request.segments, request.language)
+    with stage_tracker(request.session_id, _TRANSCRIBE_STAGE):
+        result = persist_live_segments(request.session_id, request.segments, request.language)
     return JSONResponse(status_code=status.HTTP_200_OK, content=result)
 
 
