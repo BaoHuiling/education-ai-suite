@@ -108,6 +108,12 @@
       "title": "Pii",
       "type": "boolean"
     },
+    "semantic": {
+      "default": true,
+      "description": "Send the chunks to Smart Classroom's content_search for semantic search as well. False for content SC\nindexes itself (class sessions): a second copy would show up twice in SC's own search.",
+      "title": "Semantic",
+      "type": "boolean"
+    },
     "retention_default": {
       "anyOf": [
         {

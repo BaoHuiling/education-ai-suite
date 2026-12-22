@@ -25,6 +25,7 @@ from edu_agents.retrieval import (
     DONE,
     FAILED,
     INDEXING,
+    LOCAL,
     PENDING,
     REMOVED,
     REMOVING,
@@ -39,6 +40,10 @@ from edu_agents.store import SqliteMaterialStore
 from edu_agents.types_registry import TypeRegistry
 
 
+def _matches(meta: dict[str, Any], flt: dict[str, Any]) -> bool:
+    return all((meta.get(k) in v) if isinstance(v, list) else meta.get(k) == v for k, v in flt.items())
+
+
 class FakeContentSearch:
     def __init__(self) -> None:
         self.healthy = True
@@ -46,9 +51,16 @@ class FakeContentSearch:
         self.fail_keys: set[str] = set()          # file keys whose next ingest fails
         self.searches: list[dict[str, Any]] = []
         self.scale = 1.0                          # multiplies the scores, to make every passage a weak match
+        self.has_delete_by_meta = False           # Linux SC with it; older SC and Windows SC (for now) answer 404
+        self.deletes: list[dict[str, Any]] = []
+        self.cleanups = 0
 
     def vectors(self) -> list[dict[str, Any]]:
         return [t for t in self.tasks.values() if t["status"] == "COMPLETED" and t["stored"]]
+
+    def _finish(self, t: dict[str, Any]) -> None:
+        t["status"] = "FAILED" if t["fail"] else "COMPLETED"
+        t["stored"] = not t["fail"]
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         path, ok = req.url.path, {"code": 20000, "message": "ok", "timestamp": 0}
@@ -75,7 +87,26 @@ class FakeContentSearch:
                 return httpx.Response(200, json={**ok, "data": {"status": "PROCESSING", "result": None}})
             result = {"error": "boom"} if t["status"] == "FAILED" else {"message": "ok"}
             return httpx.Response(200, json={**ok, "data": {"status": t["status"], "result": result}})
+        if path == "/api/v1/object/delete-by-meta":
+            if not self.has_delete_by_meta:
+                return httpx.Response(404, json={"detail": "Not Found"})
+            flt = json.loads(req.content)["filter"]
+            assert flt.get("app") == APP
+            self.deletes.append(flt)
+            pending = deleted = 0
+            for tid, t in list(self.tasks.items()):
+                if not _matches(t["meta"], flt):
+                    continue
+                if t["status"] == "PROCESSING":    # left alone; it finishes in the background
+                    self._finish(t)
+                    pending += 1
+                else:
+                    del self.tasks[tid]
+                    deleted += 1
+            return httpx.Response(200, json={**ok, "data": {"deleted_entries": deleted, "deleted_tasks": deleted,
+                                                            "pending": pending}})
         if path.startswith("/api/v1/object/cleanup-task/"):
+            self.cleanups += 1
             tid = path.rsplit("/", 1)[1]
             t = self.tasks.get(tid)
             if t is None:
@@ -270,3 +301,89 @@ def test_a_material_deleted_while_its_chunks_are_sent_leaves_nothing_behind(env:
     for _ in range(3):
         env.r.step()
     assert env.fake.tasks == {} and env.db.all("SELECT * FROM index_state") == []
+
+
+def session(store: SqliteMaterialStore, sc_id: str = "s1") -> Any:
+    return store.put(MaterialDraft(type="sc.session", title="class", source=Source(kind="sc_import"),
+                                   fields={"sc_session_id": sc_id},
+                                   files=[NewFile(role="transcript_ts", name="transcript_ts.txt", mime="text/plain",
+                                                  data=b"[00:00:01] Photosynthesis needs light.")]))
+
+
+def test_class_sessions_stay_in_the_keyword_index(env: Any) -> None:
+    """SC indexes its sessions itself: a second copy would show up twice in SC's own search."""
+    s = session(env.store)
+    chunks = [{"chunk_id": "s0001", "text": "Photosynthesis needs light", "locator": {"kind": "segment"}}]
+    assert env.r.index(s, chunks)["semantic"] == LOCAL
+    assert env.r.step() is False and env.fake.tasks == {}
+    hits, _ = env.r.search("photosynthesis", SearchFilters())
+    assert [h.material_id for h in hits] == [s.id]
+
+    # an earlier build sent it: the backfill takes it out of content_search
+    env.db.execute("UPDATE index_state SET semantic=?", (PENDING,))
+    env.r.types.types["sc.session"].manifest.semantic = True
+    try:
+        for _ in range(3):
+            env.r.step()
+        assert env.r.state(s.id, 1)["semantic"] == DONE and len(env.fake.vectors()) == 1
+    finally:
+        env.r.types.types["sc.session"].manifest.semantic = False
+    env.r.backfill()
+    assert env.r.state(s.id, 1)["semantic"] == REMOVING
+    env.r.step()
+    assert env.r.state(s.id, 1)["semantic"] == LOCAL and env.fake.tasks == {}
+
+
+def test_delete_by_meta_takes_a_version_out_in_one_call(env: Any) -> None:
+    env.fake.has_delete_by_meta = True
+    v1 = item(env.store, "Fractions: add one half and one third")
+    chunks = [{"chunk_id": f"c{i}", "text": f"Fractions part {i}"} for i in range(3)]
+    env.r.index(v1, chunks)
+    for _ in range(3):
+        env.r.step()
+    assert len(env.fake.vectors()) == 3
+    v2 = item(env.store, "Fractions: add two thirds", material_id=v1.id)
+    env.r.index(v2, chunks[:1])
+    env.r.step()                                   # v1 out, v2 sent
+    assert env.fake.deletes == [{"app": APP, "material_id": v1.id, "material_version": 1}]
+    assert env.fake.cleanups == 0 and env.r.state(v1.id, 1)["semantic"] == REMOVED
+
+    env.store.delete(v1.id)                        # deleted while v2's chunk is still being ingested
+    env.r.remove(v1.id)
+    env.r.step()
+    assert env.r.state(v1.id, 2)["semantic"] == REMOVING   # SC left the running task alone
+    env.r.step()
+    assert env.fake.tasks == {} and env.db.all("SELECT * FROM index_state") == []
+    assert env.fake.cleanups == 0
+
+
+def test_a_new_database_removes_what_the_old_one_left(env: Any, tmp_path: Path) -> None:
+    env.fake.has_delete_by_meta = True
+    env.r.store_id = "folder1"
+    old = item(env.store, "Old question about decimals")
+    env.r.index(old)
+    for _ in range(3):
+        env.r.step()
+    assert env.fake.vectors()[0]["meta"]["store"] == "folder1"
+
+    db = Database(":memory:")                      # the data folder was wiped: same folder, new database
+    store = SqliteMaterialStore(db, tmp_path / "blobs2", env.types, {"sc.session"})
+    r = Retrieval(db, store, env.types, env.cs, store_id="folder1", fresh=True)
+    new = item(store, "New question about percentages")
+    r.index(new)
+    for _ in range(3):
+        r.step()
+    assert [t["meta"]["material_id"] for t in env.fake.vectors()] == [new.id]
+    assert env.fake.deletes == [{"app": APP, "store": "folder1"}]
+    assert db.one("SELECT * FROM kv") is None
+
+
+def test_without_delete_by_meta_a_new_database_just_starts(env: Any, tmp_path: Path) -> None:
+    db = Database(":memory:")
+    store = SqliteMaterialStore(db, tmp_path / "blobs2", env.types, {"sc.session"})
+    r = Retrieval(db, store, env.types, env.cs, store_id="folder1", fresh=True)
+    m = item(store, "Question about ratios")
+    r.index(m)
+    for _ in range(3):
+        r.step()
+    assert r.state(m.id, 1)["semantic"] == DONE and db.one("SELECT * FROM kv") is None

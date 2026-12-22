@@ -132,7 +132,7 @@ edu-agents copies each class it uses from Smart Classroom into its data folder, 
 
 The step log on the mission page shows IDs, counts and reasons, never words from the class or text the model wrote.
 
-With content search configured, the text of each class, uploaded file and approved draft is also stored in SC's content search, on the same machine, under its own name (`edu-agents`). Deleting a material in edu-agents deletes it there too. Only the latest version of a material is kept there.
+With content search configured, the text of each uploaded file and approved draft is also stored in SC's content search, on the same machine, under its own name (`edu-agents`). Classes are not, because Smart Classroom indexes its classes itself (Linux SC does already, Windows SC will). Deleting a material in edu-agents deletes it there too. Only the latest version of a material is kept there. If you delete the data folder, the next start removes what the old one left in content search (with a Smart Classroom that can delete by metadata).
 
 ## When something goes wrong
 
@@ -157,7 +157,7 @@ curl -N http://127.0.0.1:8100/api/v1/missions/<mission id>/events
 
 When the draft is ready, the mission waits for review. Answer with `POST /api/v1/missions/<mission id>/resume` and one of the actions `approve` (with `artifact_version`), `edit`, `revise`, `regenerate`, `redirect` or `reject`.
 
-To add a material, such as a question for the item bank or a class transcript from elsewhere, upload it. Each file goes in a part named after its file role (`GET /api/v1/types` lists the types, their fields and file roles). The upload returns an import ID at once; `GET /api/v1/imports/<import id>` shows when it is stored and indexed:
+To add a material, such as a question for the item bank or a class transcript from elsewhere, upload it. Each file goes in a part named after its file role (`GET /api/v1/types` lists the types, their fields and file roles). The upload returns an import ID at once; `GET /api/v1/imports/<import id>` shows when it is stored and indexed.
 
 ```bash
 curl -F type=core.item -F 'fields={"stem": "Why do leaves look green?", "type": "short_answer", "answer": "Chlorophyll reflects green light.", "status": "approved"}' \

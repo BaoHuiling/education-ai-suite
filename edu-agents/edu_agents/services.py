@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -40,14 +42,18 @@ class Services:
         self.profile = profile
         self.notices: list[str] = list(warnings)
 
-        self.db = Database(root / "db" / "edu-agents.sqlite")
+        db_path = root / "db" / "edu-agents.sqlite"
+        fresh = not db_path.exists()
+        self.db = Database(db_path)
         self.types = TypeRegistry.load(settings.types_dir, enabled=profile.type_packs)
         self.notices += [f"type pack {p} is not installed" for p in profile.type_packs if p not in self.types.packs
                          and p not in self.types.errors]
         self.notices += [f"type pack {p}: {e}" for p, e in self.types.errors.items()]
         self.store = SqliteMaterialStore(self.db, root / "blobs", self.types, set(profile.privacy.pii_types_allowed))
         semantic = ContentSearch(settings.content_search_url) if settings.content_search_url else None
-        self.retrieval = Retrieval(self.db, self.store, self.types, semantic)
+        # the data folder's path names this store in content_search, so it is the same after the folder is wiped
+        store_id = hashlib.sha256(os.path.normcase(str(root.resolve())).encode()).hexdigest()[:12]
+        self.retrieval = Retrieval(self.db, self.store, self.types, semantic, store_id=store_id, fresh=fresh)
         self.tools = builtin_tools()
         locale_roots = []
         for lp in reversed(profile.locale_packs):        # a later pack wins

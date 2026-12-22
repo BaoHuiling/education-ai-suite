@@ -134,6 +134,10 @@ CREATE TABLE IF NOT EXISTS index_state (
     PRIMARY KEY (material_id, version)
 );
 CREATE INDEX IF NOT EXISTS index_state_semantic ON index_state(semantic);
+CREATE TABLE IF NOT EXISTS kv (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY,
     artifact_id TEXT NOT NULL,

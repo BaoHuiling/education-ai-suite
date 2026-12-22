@@ -320,7 +320,7 @@ If the agent reads or writes a kind of material that does not exist yet, add a t
 - the fields schema;
 - optionally an extractor, which parses the files into derived forms such as `segments` or `pages`, and into text chunks.
 
-The chunks are what search finds (`material_search`, `GET /materials?q=`). Each is `{"chunk_id", "text", "locator"}`; the locator says where in the material the text is, in one of the type's `locators` kinds, so a hit can be cited. Without an extractor, materials of the type are stored but not searchable.
+The chunks are what search finds (`material_search`, `GET /materials?q=`). Each is `{"chunk_id", "text", "locator"}`; the locator says where in the material the text is, in one of the type's `locators` kinds, so a hit can be cited. Without an extractor, materials of the type are stored but not searchable. With content search configured, the chunks are also sent to SC's content search for search by meaning; set `semantic: false` in the type manifest for content SC indexes itself, as `sc.session` does.
 
 See `types/sc` for an extractor. Enable the type pack in the geo profile (`type_packs`).
 
