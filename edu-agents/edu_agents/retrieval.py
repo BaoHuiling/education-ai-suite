@@ -11,17 +11,20 @@ ID, version and locator, so it can be cited as evidence.
 - content_search is optional (``content_search_url``). Without it, or while it is down, search is
   keyword only and ``GET /health`` says so. A background worker sends chunks to it, retries, and
   deletes them when a material is deleted or replaced by a newer version.
+- Types with ``semantic: false`` stay keyword only: class sessions, which SC indexes itself.
 
-What content_search does that shapes this code (SC 2026.4, LanceDB):
+What content_search does that shapes this code (SC with LanceDB):
 
 - ``POST /api/v1/object/ingest-text`` stores one text as one vector, in a background task: the task
   id is kept per chunk and polled at ``GET /api/v1/task/query/{id}``.
-- The only way to delete such a vector is ``DELETE /api/v1/object/cleanup-task/{task_id}``. It
-  removes the rows under the task's ``file_key``, so every chunk gets a key of its own.
+- ``POST /api/v1/object/delete-by-meta`` deletes a version's chunks in one call. Older SC (and
+  Windows SC for now) has only ``DELETE /api/v1/object/cleanup-task/{task_id}``, which removes the
+  rows under the task's ``file_key``: every chunk gets a key of its own, and one call per chunk.
 - ``meta`` keys become filter columns shared with SC's other clients, and the service overwrites
   ``type``: ours are named ``app``, ``material_id``, ``material_version``, ``material_type``... All
   flat values (ChromaDB, before SC's LanceDB version, takes no nested ones); the locator and text a
-  hit returns are read from the local copy.
+  hit returns are read from the local copy. ``store`` names the data folder, so a new database in a
+  folder that had one can delete what the old one left.
 - A failed search comes back as an empty result. Semantic search can add hits, but an empty
   answer from it does not mean that nothing matches.
 """
@@ -60,9 +63,10 @@ SEMANTIC_MIN_SCORE = 0.05
 IDLE_S = 30.0                 # worker wake-up when there is nothing in flight
 BUSY_S = 2.0                  # ... and while ingest tasks are running
 
-# semantic state of one material version
-OFF, NONE, PENDING, INDEXING, DONE, FAILED, REMOVING, REMOVED = (
-    "off", "none", "pending", "indexing", "done", "failed", "removing", "removed")
+# semantic state of one material version; LOCAL: the type is not sent to content_search (TypeManifest.semantic)
+OFF, NONE, PENDING, INDEXING, DONE, FAILED, REMOVING, REMOVED, LOCAL = (
+    "off", "none", "pending", "indexing", "done", "failed", "removing", "removed", "local")
+PURGE_KEY = "content_search_purge"   # kv: store id whose earlier entries are still to be removed
 
 
 @dataclass
@@ -160,6 +164,7 @@ class ContentSearch:
                                     timeout=httpx.Timeout(timeout_s, connect=5.0))
         self._health: tuple[float, str | None] | None = None
         self._lock = threading.Lock()
+        self._no_delete_by_meta = False
 
     def close(self) -> None:
         self._client.close()
@@ -237,6 +242,23 @@ class ContentSearch:
         body = self._call("DELETE", f"/api/v1/object/cleanup-task/{task_id}")
         return body.get("code") in (self.OK, self.NOT_FOUND)
 
+    def delete_by_meta(self, flt: dict[str, Any]) -> int | None:
+        """Delete everything edu-agents ingested whose meta matches ``flt``, in one call. Returns how many of
+        those ingest tasks were still running (left alone: call again later), or None when this SC has no
+        delete-by-meta (older SC, and Windows SC for now): use ``cleanup`` then."""
+        if self._no_delete_by_meta:
+            return None
+        try:
+            body = self._call("POST", "/api/v1/object/delete-by-meta", json={"filter": {"app": APP, **flt}})
+        except SemanticError as exc:
+            if exc.status in (404, 405):
+                self._no_delete_by_meta = True
+                return None
+            raise
+        if body.get("code") != self.OK:
+            raise SemanticError(f"delete-by-meta: {body.get('message') or body.get('code')}")
+        return int((body.get("data") or {}).get("pending") or 0)
+
     def search(self, query: str, flt: dict[str, Any], k: int) -> list[dict[str, Any]]:
         body = self._call("POST", "/api/v1/object/search", json={"query": query, "filter": flt, "max_num_results": k})
         if body.get("code") != self.OK:
@@ -250,14 +272,20 @@ class ContentSearch:
 class Retrieval:
     """Index and search material chunks. One background thread talks to content_search."""
 
-    def __init__(self, db: Database, store: Any, types: Any, semantic: ContentSearch | None = None):
+    def __init__(self, db: Database, store: Any, types: Any, semantic: ContentSearch | None = None, *,
+                 store_id: str = "", fresh: bool = False):
+        """``store_id`` names this data folder in content_search (meta ``store``); ``fresh``: the database was just
+        created, so what an earlier one at the same folder left in content_search is removed first."""
         self.db = db
         self.store = store
         self.types = types
         self.semantic = semantic
+        self.store_id = store_id
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        if fresh and semantic is not None and store_id:
+            db.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?,?)", (PURGE_KEY, store_id))
 
     # --- lifecycle ---------------------------------------------------------------------------
     def start(self) -> None:
@@ -322,7 +350,7 @@ class Retrieval:
                                 " VALUES (?,?,?,?,?,?,?)", (m.id, m.version, ch.chunk_id, m.type, m.scope.school,
                                                              ch.text, json.dumps(ch.locator, ensure_ascii=False)))
                 c.execute("INSERT INTO chunks_fts(rowid, terms) VALUES (?,?)", (cur.lastrowid, " ".join(terms(ch.text))))
-            semantic = NONE if not cs else (PENDING if self.semantic else OFF)
+            semantic = NONE if not cs else OFF if not self.semantic else PENDING if self._sent(m.type) else LOCAL
             c.execute("INSERT OR REPLACE INTO index_state(material_id, version, chunks, semantic, remote, attempts,"
                       " retry_at, error, updated_at) VALUES (?,?,?,?,?,0,0,NULL,?)",
                       (m.id, m.version, len(cs), semantic, "{}", now_iso()))
@@ -340,6 +368,11 @@ class Retrieval:
                                  (material_id,)).fetchall():
                 self._retire(c, material_id, row["version"], row["semantic"], row["remote"], gone=True)
         self._wake.set()
+
+    def _sent(self, type_id: str) -> bool:
+        """Whether materials of this type go to content_search (unknown types do not)."""
+        mtype = self.types.types.get(type_id)
+        return mtype is not None and mtype.manifest.semantic
 
     @staticmethod
     def _retire(c: Any, mid: str, version: int, semantic: str, remote: str, gone: bool = False) -> None:
@@ -381,7 +414,17 @@ class Retrieval:
                              " WHERE m.status='deleted' AND s.semantic<>?", (REMOVING,)):
             self.remove(r["material_id"])
         if self.semantic is not None:
-            self.db.execute("UPDATE index_state SET semantic=? WHERE semantic=?", (PENDING, OFF))
+            # types not sent to content_search: drop what an earlier build sent, and do not send them now
+            rows = self.db.all("SELECT s.material_id, s.version, s.remote, m.type FROM index_state s"
+                               " JOIN materials m ON m.id=s.material_id WHERE s.semantic IN (?,?,?,?,?)",
+                               (OFF, PENDING, INDEXING, FAILED, DONE))
+            with self.db.tx() as c:
+                for r in rows:
+                    if not self._sent(r["type"]):
+                        c.execute("UPDATE index_state SET semantic=?, updated_at=? WHERE material_id=? AND version=?",
+                                  (REMOVING if json.loads(r["remote"] or "{}") else LOCAL, now_iso(),
+                                   r["material_id"], r["version"]))
+                c.execute("UPDATE index_state SET semantic=? WHERE semantic=?", (PENDING, OFF))
         return n
 
     # --- content_search in the background ------------------------------------------------------
@@ -390,6 +433,12 @@ class Retrieval:
         if self.semantic is None:
             return False
         if self.semantic.health() is not None:        # also keeps the cached answer fresh for searches
+            return False
+        try:
+            if not self._purge():                     # before sending: our new chunks carry the same store id
+                return True
+        except SemanticError as exc:
+            log.warning("retrieval: removing what an earlier data folder left in content_search: %s", exc)
             return False
         rows = self.db.all("SELECT * FROM index_state WHERE semantic IN (?,?,?,?) ORDER BY updated_at",
                            (PENDING, INDEXING, FAILED, REMOVING))
@@ -414,6 +463,22 @@ class Retrieval:
                 if self.semantic.cached() is not None:
                     break
         return busy
+
+    def _purge(self) -> bool:
+        """A new database in a data folder that had one: delete what the earlier one left in content_search
+        (its database is gone, so nothing else would). True once done or impossible (SC too old)."""
+        assert self.semantic is not None
+        row = self.db.one("SELECT value FROM kv WHERE key=?", (PURGE_KEY,))
+        if row is None:
+            return True
+        running = self.semantic.delete_by_meta({"store": row["value"]})
+        if running:
+            return False
+        self.db.execute("DELETE FROM kv WHERE key=?", (PURGE_KEY,))
+        if running is None:
+            log.info("retrieval: this content_search cannot delete by metadata; entries left by an earlier"
+                     " database in this data folder stay there")
+        return True
 
     def _save(self, r: Any, semantic: str, remote: dict[str, Any], **extra: Any) -> None:
         """Store the worker's progress on one version. If the version was retired meanwhile (material
@@ -451,7 +516,7 @@ class Retrieval:
                 task = self.semantic.ingest(ch["text"], f"{APP}/{r['material_id']}/v{r['version']}/{ch['chunk_id']}", {
                     "app": APP, "material_id": r["material_id"], "material_version": r["version"],
                     "material_type": head["type"] if head else "", "school": ch["school"],
-                    "chunk_id": ch["chunk_id"],
+                    "chunk_id": ch["chunk_id"], "store": self.store_id,
                 })
                 remote[ch["chunk_id"]] = {"task": task, "status": INDEXING, "at": time.time()}
         finally:
@@ -488,19 +553,26 @@ class Retrieval:
         return bool(unsent)
 
     def _cleanup(self, r: Any) -> None:
+        """Take a retired version out of content_search: one delete-by-meta call, or one cleanup per chunk."""
         assert self.semantic is not None
         remote: dict[str, Any] = json.loads(r["remote"] or "{}")
+        running = self.semantic.delete_by_meta({"material_id": r["material_id"], "material_version": r["version"]})
+        if running:                                   # some of its ingest tasks are still running: next round
+            return
+        if running == 0:
+            remote = {}
         for cid in list(remote):
             if self.semantic.cleanup(remote[cid]["task"]):
                 del remote[cid]
         if remote:
             self._save(r, REMOVING, remote)
             return
-        head = self.db.one("SELECT status FROM materials WHERE id=?", (r["material_id"],))
+        head = self.db.one("SELECT status, type, latest_version FROM materials WHERE id=?", (r["material_id"],))
         if head is None or head["status"] == "deleted":
             self.db.execute("DELETE FROM index_state WHERE material_id=? AND version=?", (r["material_id"], r["version"]))
         else:
-            self._save(r, REMOVED, remote)
+            local = r["version"] == head["latest_version"] and not self._sent(head["type"])
+            self._save(r, LOCAL if local else REMOVED, remote)
 
     # --- search ------------------------------------------------------------------------------
     def search(self, query: str, filters: SearchFilters, k: int = 10) -> tuple[list[Hit], str]:

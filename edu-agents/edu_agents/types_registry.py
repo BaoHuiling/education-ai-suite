@@ -56,6 +56,9 @@ class TypeManifest(BaseModel):
     """How evidence can point inside the material."""
     pii: bool = False
     """The material holds student data; the geo profile decides whether it may be stored."""
+    semantic: bool = True
+    """Send the chunks to Smart Classroom's content_search for semantic search as well. False for content SC
+    indexes itself (class sessions): a second copy would show up twice in SC's own search."""
     retention_default: str | None = None
     """ISO 8601 duration after which materials of this type are deleted, e.g. P180D. Empty: kept."""
     display: dict[str, Any] = Field(default_factory=dict)

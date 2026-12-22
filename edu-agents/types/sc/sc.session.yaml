@@ -17,6 +17,7 @@ file_roles:
 extractor: edu_agents_types_sc.extractors:extract_session   # -> derived segments and topics, text chunks
 locators: [segment, range, whole]
 pii: true                                                     # contains student speech
+semantic: false                                               # keyword index only: SC indexes its sessions itself
 retention_default: P180D
 display:
   title_template: "{fields.subject} · {fields.date}"
