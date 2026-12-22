@@ -138,6 +138,11 @@ CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS upload_keys (
+    key TEXT PRIMARY KEY,
+    material_id TEXT NOT NULL,
+    version INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY,
     artifact_id TEXT NOT NULL,

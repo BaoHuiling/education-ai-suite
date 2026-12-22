@@ -157,7 +157,7 @@ curl -N http://127.0.0.1:8100/api/v1/missions/<mission id>/events
 
 When the draft is ready, the mission waits for review. Answer with `POST /api/v1/missions/<mission id>/resume` and one of the actions `approve` (with `artifact_version`), `edit`, `revise`, `regenerate`, `redirect` or `reject`.
 
-To add a material, such as a question for the item bank or a class transcript from elsewhere, upload it. Each file goes in a part named after its file role (`GET /api/v1/types` lists the types, their fields and file roles). The upload returns an import ID at once; `GET /api/v1/imports/<import id>` shows when it is stored and indexed.
+To add a material, such as a question for the item bank or a class transcript from elsewhere, upload it. Each file goes in a part named after its file role (`GET /api/v1/types` lists the types, their fields and file roles). The upload returns an import ID at once; `GET /api/v1/imports/<import id>` shows when it is stored and indexed. The same upload again (same type, fields and file contents, whatever the file names) adds nothing: its import ends with the material the first one made.
 
 ```bash
 curl -F type=core.item -F 'fields={"stem": "Why do leaves look green?", "type": "short_answer", "answer": "Chlorophyll reflects green light.", "status": "approved"}' \

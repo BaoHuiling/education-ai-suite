@@ -126,3 +126,21 @@ def test_an_approved_draft_becomes_searchable(dry: DryRun) -> None:
     assert state["chunks"] == 4
     hits = dry.api("GET", "/materials", params={"q": "worked example", "type": "core.assessment"}).json()["items"]
     assert [h["id"] for h in hits] == [art["artifact_id"]]
+
+
+def test_the_same_upload_twice_is_one_material(dry: DryRun) -> None:
+    files = {"transcript_ts": ("class.txt", TRANSCRIPT, "text/plain")}
+    first = done(dry, upload(dry, "sc.session", files, fields={"sc_session_id": "offline-2"}).json()["import_id"])
+    again = done(dry, upload(dry, "sc.session", {"transcript_ts": ("renamed.txt", TRANSCRIPT, "text/plain")},
+                             title="Another title", fields={"sc_session_id": "offline-2"}).json()["import_id"])
+    assert again["status"] == "done" and again["material_id"] == first["material_id"]
+    assert [(s["step"], s["status"]) for s in again["steps"]] == [("validate", "done"), ("register", "skipped")]
+    assert again["steps"][-1]["duplicate_of"] == first["material_id"]
+    assert len(dry.api("GET", "/materials", params={"type": "sc.session", "q": "photosynthesis"}).json()["items"]) == 1
+
+    other = done(dry, upload(dry, "sc.session", files, fields={"sc_session_id": "offline-3"}).json()["import_id"])
+    assert other["material_id"] != first["material_id"]          # different fields: a different material
+
+    assert dry.api("DELETE", f"/materials/{first['material_id']}").status_code == 204
+    back = done(dry, upload(dry, "sc.session", files, fields={"sc_session_id": "offline-2"}).json()["import_id"])
+    assert back["status"] == "done" and back["material_id"] not in (first["material_id"], other["material_id"])

@@ -5,6 +5,10 @@
 An upload is checked before the request returns: type, file roles, sizes, and the fields (except
 required ones the type's extractor may fill in). Extraction, registration and indexing run in the background;
 the import record shows each step.
+
+The same upload again (same type, scope, fields and file contents; names and title do not count) adds nothing:
+the import ends with the material the first one made, ``register`` skipped with ``duplicate_of``. Once that
+material is deleted or has a newer version, the upload is new again.
 """
 
 from __future__ import annotations
@@ -15,8 +19,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .errors import ApiError
-from .models import Material, MaterialDraft, NewFile, Scope, Source
-from .util import dumps, loads, new_id, now_iso
+from .models import Material, MaterialDraft, MaterialRef, NewFile, Scope, Source
+from .util import canonical_json, dumps, loads, new_id, now_iso, sha256_bytes
 
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024        # per file
 GENERIC_MIME = ("", "application/octet-stream")
@@ -121,8 +125,24 @@ class UploadImporter:
         self.executor.submit(self._run, rec, up)
         return rec["id"]
 
+    @staticmethod
+    def _key(up: Upload) -> str:
+        return sha256_bytes(canonical_json({"type": up.type, "scope": up.scope, "fields": up.fields,
+                                            "files": sorted((f.role, sha256_bytes(f.data)) for f in up.files)}))
+
+    def _duplicate(self, key: str) -> Material | None:
+        row = self.store.db.one("SELECT u.material_id, u.version FROM upload_keys u JOIN materials m ON m.id=u.material_id"
+                                " WHERE u.key=? AND m.status='active' AND m.latest_version=u.version", (key,))
+        return None if row is None else self.store.get(MaterialRef(material_id=row["material_id"], version=row["version"]))
+
     def _run(self, rec: dict[str, Any], up: Upload) -> None:
         try:
+            key = self._key(up)
+            same = self._duplicate(key)
+            if same is not None:
+                self.log.step(rec, "register", "skipped", duplicate_of=same.id)
+                self.log.finish(rec, "done", same)
+                return
             mtype = self.types.get(up.type)
             files = {f.role: f.data for f in up.files}
             extracted = mtype.extractor(files, dict(up.fields)) if mtype.extractor else None
@@ -136,6 +156,8 @@ class UploadImporter:
                 fields={**(extracted.fields if extracted else {}), **up.fields},
                 files=up.files, derived=extracted.derived if extracted else {},
             ))
+            self.store.db.execute("INSERT OR REPLACE INTO upload_keys(key, material_id, version) VALUES (?,?,?)",
+                                  (key, mat.id, mat.version))
             self.log.step(rec, "register")
             idx = self.retrieval.index(mat, extracted.chunks if extracted else None)
             self.log.step(rec, "index", **idx)
