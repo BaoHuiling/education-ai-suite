@@ -6,7 +6,8 @@ usage: python eval/tests/make_fixture.py <results folder>/missions/<id> eval/tes
 
 Questions, segment text, prompts and replies become placeholders; ids, times, counts, event codes and the shape
 of each model reply stay, including broken JSON (a reply that needed json-repair still does). Free text that is
-not Chinese is only replaced in the fields known to hold class content: read the result before committing it.
+not Chinese is only replaced in the fields known to hold class content; test_fixtures.py fails on any string that
+is not a placeholder, a short token or one of edu-agents' templates.
 """
 
 from __future__ import annotations
