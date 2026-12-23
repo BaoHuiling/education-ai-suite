@@ -2,8 +2,8 @@ import logging
 import os
 
 from pyannote.audio import Pipeline
+import soundfile as sf
 import torch
-import torchaudio
 from torch.serialization import safe_globals
 
 # Import all task-related globals used in pyannote checkpoints
@@ -14,6 +14,12 @@ from utils.config_loader import config
 from utils.ensure_model import get_diarization_model_path
 
 logger = logging.getLogger(__name__)
+
+
+def load_waveform(audio_path):
+    audio, sample_rate = sf.read(audio_path, dtype="float32", always_2d=True)
+    waveform = torch.from_numpy(audio.T.copy())
+    return {"waveform": waveform, "sample_rate": sample_rate}
 
 
 class PyannoteDiarizer(GlobalSpeakerDiarizer):
@@ -62,9 +68,7 @@ class PyannoteDiarizer(GlobalSpeakerDiarizer):
         return durations
 
     def diarize(self, audio_path):
-        waveform, sample_rate = torchaudio.load(audio_path)
-        audio_input = {"waveform": waveform, "sample_rate": sample_rate}
-        output = self.pipeline(audio_input)
+        output = self.pipeline(load_waveform(audio_path))
         diarization = output.exclusive_speaker_diarization
         local_labels = diarization.labels()
         durations = self._speaker_durations(diarization)
