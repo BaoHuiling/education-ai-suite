@@ -23,7 +23,7 @@ Per mission, from its events, draft and model calls, up to the draft (the first 
 
 | Field | Meaning |
 |---|---|
-| `wall_s` | request to draft, from the mission's event times (`runtime_wall_s`: the runtime's own count) |
+| `wall_s` | request to draft, from the mission's event times (`runtime_wall_s`: the runtime's own count); empty without a draft, `ended_s` then has the time to the last event |
 | `llm` | model calls by role (calls, seconds, tokens) and finish reasons |
 | `plan_source`, `fallback` | `llm` or the fixed-step plan, and the reason for the fallback |
 | `invalid_outputs` | planner replies that were not a valid tool call; writer replies that gave no item |
@@ -63,7 +63,9 @@ edu-agents version, SC's health, the model, the platform, and whether edu-agents
    .venv/Scripts/python eval/run.py --platform windows --out <results folder>
    ```
 
-   `run.py` starts the capture proxy first and then waits until edu-agents reports the homework agent available:
+   `run.py` records the code under test from `--edu-agents-dir` and `--sc-dir` (default: this checkout and the
+   sibling `smart-classroom/Windows`) and prints them: point them at the folders the running services were started
+   from. It starts the capture proxy first and then waits until edu-agents reports the homework agent available:
    edu-agents' model calls, its startup check of SC's tool calling included, go through the proxy. If port 8100 is
    taken, start edu-agents with `--port <port>` and give `run.py --api http://127.0.0.1:<port>`. With
    `run.py --no-capture` there is no proxy: edu-agents then needs settings without the `llm` block of

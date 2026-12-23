@@ -43,13 +43,15 @@ def measure(mdir: Path) -> dict[str, Any]:
     draft = draft_events(events)
     reached = bool(draft) and draft[-1]["type"] == "interrupt.opened" \
         and (draft[-1]["data"].get("interrupt") or {}).get("kind") == "output_review"
+    ended = ts(events[-1]["ts"]) - ts(events[0]["ts"]) if events and not reached else None
     artifact = read_json(mdir / "artifact.json")
     segments = read_json(mdir / "segments.json", [])
-    wall = ts(draft[-1]["ts"]) - ts(draft[0]["ts"]) if draft else None
+    wall = ts(draft[-1]["ts"]) - ts(draft[0]["ts"]) if reached else None
     length_min = case.get("length_min") or 0
     return {
         "draft": reached,
         "wall_s": wall,
+        "ended_s": ended,
         "runtime_wall_s": (mission.get("budget") or {}).get("wall_s", {}).get("used"),
         "llm": llm_calls(draft),
         "plan_source": mission.get("plan_source"),

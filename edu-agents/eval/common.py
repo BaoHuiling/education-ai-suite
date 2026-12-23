@@ -17,6 +17,7 @@ import yaml
 
 EVAL_DIR = Path(__file__).resolve().parent
 DATASET = EVAL_DIR / "dataset.yaml"
+REPO_ROOT = EVAL_DIR.parents[1]
 PLATFORMS = ("windows", "ptl", "linux")
 # SC and edu-agents run on this machine; a system proxy must not see these calls.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))

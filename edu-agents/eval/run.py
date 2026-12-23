@@ -22,7 +22,17 @@ from pathlib import Path
 from typing import Any
 
 from capture import CaptureProxy
-from common import EVAL_DIR, PLATFORMS, HttpError, call, load_dataset, read_json, source_info, write_json
+from common import (
+    EVAL_DIR,
+    PLATFORMS,
+    REPO_ROOT,
+    HttpError,
+    call,
+    load_dataset,
+    read_json,
+    source_info,
+    write_json,
+)
 from measure import measure, questions
 
 ACTIVE = ("queued", "running")
@@ -32,7 +42,9 @@ MODEL = "Qwen3.5-9B"          # the only model M2 validates (M2-plan decision 5)
 
 def main(argv: list[str] | None = None) -> int:
     a = parse_args(argv)
-    out = Path(a.out)
+    out = Path(a.out).resolve()
+    if out.is_relative_to(REPO_ROOT):
+        sys.exit(f"{out} is inside the repository; results hold class content, give a folder outside it")
     if (out / "results.json").exists():
         sys.exit(f"{out} already has results.json; give a new folder")
     cases = [c for c in load_dataset() if not a.only or c["id"] in a.only]
@@ -62,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
             "capture": proxy is not None,
             "missions": [],
         }
+        for key in ("edu_agents", "sc"):
+            u = results["under_test"][key]
+            print(f"{key} code recorded from {u['dir']}: {u.get('kind')} {u.get('commit', '')[:10]}"
+                  + (" (uncommitted changes)" if u.get("dirty") else ""), flush=True)
         if not results["data_root_fresh"]:
             print("note: edu-agents' data folder has missions or drafts from before; start it with a new --data-root "
                   "to keep runs apart.", flush=True)
@@ -170,6 +186,11 @@ def run_case(api: str, case: dict[str, Any], a: argparse.Namespace, out: Path,
         entry["status"] = "harness_error"
         entry["error"] = str(exc)[:500]
         print("   error:", entry["error"], flush=True)
+        if "mission_id" in entry:      # a mission left running would share SC's model with the next one
+            try:
+                call(api, "POST", f"/missions/{entry['mission_id']}/cancel")
+            except (HttpError, OSError):
+                pass
     finally:
         if proxy is not None:
             proxy.record_into(None)
@@ -190,7 +211,7 @@ def run_case(api: str, case: dict[str, Any], a: argparse.Namespace, out: Path,
 def follow(api: str, mid: str, t0: float, timeout_s: float) -> dict[str, Any]:
     last = ""
     while True:
-        m = call(api, "GET", f"/missions/{mid}")
+        m = get_retrying(api, f"/missions/{mid}")
         b = m["budget"]
         line = f"{m['status']} {m['phase']} llm {b['llm_calls']['used']}/{b['llm_calls']['limit']}"
         if line != last:
@@ -199,6 +220,16 @@ def follow(api: str, mid: str, t0: float, timeout_s: float) -> dict[str, Any]:
         if m["status"] not in ACTIVE or time.monotonic() - t0 > timeout_s:
             return m
         time.sleep(POLL_S)
+
+
+def get_retrying(api: str, path: str, tries: int = 3) -> Any:
+    for i in range(tries):
+        try:
+            return call(api, "GET", path)
+        except (HttpError, OSError) as exc:
+            if i == tries - 1 or (isinstance(exc, HttpError) and exc.status < 500):
+                raise
+            time.sleep(2)
 
 
 def save_draft(api: str, m: dict[str, Any], mdir: Path) -> None:
