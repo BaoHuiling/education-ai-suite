@@ -90,16 +90,17 @@ other outputs. It answers pass or fail with one line each: answerable from the c
 content, not class routine; matches the requested type and difficulty; not a duplicate. Each rating records the
 reviewer model and the SHA-256 of the reviewer prompt (system prompt, rubric and layout); a rating made with
 another prompt is made again, `--again` rates all again. The exit code is 1 while a question is unrated (a reply
-that stayed unreadable after one retry): run it again.
+that stayed unreadable after one retry, or a reviewer run that failed): run it again.
 
 Once every question is rated it draws the audit sample: 10 % of the questions, at least 2, with a seed recorded in
 `results.json`. `report.py` lists the sample with the cited segments, the other questions and the reviewer's
-verdicts. Write the verdicts you disagree with into `audit.yaml` beside `results.json`, with the sample's seed
-(unlisted criteria count as agreed; `disagree: []` if you agree with all), and run `report.py` again for the
-agreement rate. An `audit.yaml` for another seed is not counted; unknown questions or criteria are listed.
+verdicts. Write the verdicts you disagree with into `audit.yaml` beside `results.json`, with the sample id the
+report prints (unlisted criteria count as agreed; `disagree: []` if you agree with all), and run `report.py` again
+for the agreement rate. The id covers the sampled questions and their pass/fail verdicts: after the questions are
+rated again, an earlier `audit.yaml` is not counted. Unknown questions or criteria are listed.
 
 ```yaml
-seed: 1234567
+sample: "3f2a9c81d07e"
 disagree:
   - {question: chemistry/q02, criteria: [answerable], note: the answer is in the next segment}
 ```

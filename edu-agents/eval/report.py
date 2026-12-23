@@ -9,9 +9,10 @@ verdicts, and the agreement with the user's audit (``audit.yaml`` beside results
 measurements side by side per recording. Writes ``report.md`` (``compare.md`` for two runs) into the first folder
 unless --out.
 
-audit.yaml: the seed of the sample it was made for, and the sampled questions where the user disagrees with the
-reviewer; unlisted criteria count as agreed. An audit for another sample is not counted.
-    seed: 1234567
+audit.yaml: the id of the sample it was made for (the report prints it; it covers the questions and their pass/fail
+verdicts), and the sampled questions where the user disagrees with the reviewer; unlisted criteria count as agreed.
+An audit made for another sample or for other verdicts is not counted.
+    sample: "3f2a9c81d07e"
     disagree:
       - {question: chemistry/q02, criteria: [answerable], note: the key is in s0123}
 """
@@ -25,7 +26,7 @@ from typing import Any
 
 import yaml
 from common import read_json
-from review import CRITERIA, clock, is_rated
+from review import CRITERIA, audit_id, clock, is_rated
 
 
 def load(folder: Path) -> dict[str, Any]:
@@ -101,7 +102,7 @@ def under_test(results: dict[str, Any]) -> list[str]:
         if not x:
             return "-"
         commit = (x.get("commit") or "?")[:10]
-        dirty = {True: ", uncommitted changes", False: "", None: ", copy"}.get(x.get("dirty"), "")
+        dirty = ", uncommitted changes" if x.get("dirty") else ""
         return f"`{commit}` ({x.get('kind')}{dirty})"
 
     rev = results.get("review") or {}
@@ -125,7 +126,7 @@ def audit_section(results: dict[str, Any], folder: Path) -> list[str]:
         return ["No audit sample: not every question is rated yet (review.py)."]
     by_key = {f"{m['case']}/{q['slot_id']}": (m, q) for m in results["missions"] for q in m.get("questions") or []}
     out = [f"{len(audit['sample'])} of {len(by_key)} questions, drawn with seed {audit['seed']}. Disagreements go "
-           f"into `audit.yaml` beside results.json, with `seed: {audit['seed']}`.", ""]
+           f"into `audit.yaml` beside results.json, with `sample: \"{audit_id(results)}\"`.", ""]
     for key in audit["sample"]:
         m, q = by_key[key]
         asked = q.get("requested") or {}
@@ -142,20 +143,28 @@ def audit_section(results: dict[str, Any], folder: Path) -> list[str]:
         for c, v in (verdicts(q, results) or {}).items():
             out.append(f"  - {c}: {'pass' if v['pass'] else '**fail**'}: {v['why']}")
         out.append("")
-    out += agreement(audit, folder / "audit.yaml")
+    out += agreement(audit, audit_id(results), folder / "audit.yaml")
     return out
 
 
-def agreement(audit: dict[str, Any], path: Path) -> list[str]:
+def agreement(audit: dict[str, Any], current: str | None, path: Path) -> list[str]:
     if not path.exists():
         return ["Audit: not done yet (no audit.yaml)."]
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    if data.get("seed") != audit["seed"]:
-        return [f"Audit: **not counted**: audit.yaml is for seed {data.get('seed')}, the sample now is seed "
-                f"{audit['seed']}."]
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        return [f"Audit: **not counted**: audit.yaml is not valid YAML ({str(exc).splitlines()[0]})."]
+    if not isinstance(data, dict) or not isinstance(data.get("disagree") or [], list):
+        return ["Audit: **not counted**: audit.yaml needs `sample:` and a `disagree:` list."]
+    if str(data.get("sample")) != current:
+        return [f"Audit: **not counted**: audit.yaml is for sample {data.get('sample')}, the sample and verdicts now "
+                f"are {current} (the questions were rated again or drawn anew)."]
     sample = set(audit["sample"])
     disagreed, problems = set(), []
     for d in data.get("disagree") or []:
+        if not isinstance(d, dict):
+            problems.append(f"`{d}` is not an entry with question and criteria")
+            continue
         if d.get("question") not in sample:
             problems.append(f"`{d.get('question')}` is not in the sample")
             continue

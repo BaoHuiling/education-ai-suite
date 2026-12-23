@@ -30,15 +30,17 @@ def make_results(run46: Path) -> Path:
 
 
 def test_report_of_one_run(run46: Path) -> None:
-    text = P.report(make_results(run46))
-    assert "edu-agents: `9d774e1abc` (git)" in text and "Smart Classroom: `ee4130b` (copy, copy)" in text
+    root = make_results(run46)
+    text = P.report(root)
+    assert "edu-agents: `9d774e1abc` (git)" in text and "Smart Classroom: `ee4130b` (copy)" in text
     assert "| recording | lang | min | status | draft s | ≤600 s |" in text
     row = next(x for x in text.splitlines() if x.startswith("| jingjixue"))
     assert [c.strip() for c in row.strip().strip("|").split("|")][4:15] == ["82", "n/a", "6 (2/4/0)", "llm", "0/0", "0/4", "2/0", "-", "1",
                                       "00:18-04:35 of 04:35 (94%)", "0/4"]
     assert next(x for x in text.splitlines() if x.startswith("| chemistry")).count("| - ") == 11
     assert "| lesson_content | 0 | 4 |" in text and "| answerable | 4 | 4 |" in text
-    assert "2 of 4 questions, drawn with seed 11" in text and "`seed: 11`" in text
+    sample_id = R.audit_id(json.loads((root / "results.json").read_text(encoding="utf-8")))
+    assert "2 of 4 questions, drawn with seed 11" in text and f'`sample: "{sample_id}"`' in text
     assert "lesson_content: **fail**: rules" in text
     assert "  - cited:" in text and "placeholder" in text.split("  - cited:")[1].splitlines()[1]
     assert "  - other questions: stem placeholder / stem placeholder / stem placeholder" in text
@@ -58,18 +60,38 @@ def test_unrated_questions_show_and_hold_back_the_sample(run46: Path) -> None:
 
 def test_audit_agreement(run46: Path) -> None:
     root = make_results(run46)
-    sample = json.loads((root / "results.json").read_text(encoding="utf-8"))["audit"]["sample"]
+    results = json.loads((root / "results.json").read_text(encoding="utf-8"))
+    sample, sid = results["audit"]["sample"], R.audit_id(results)
     (root / "audit.yaml").write_text(
-        f"seed: 11\ndisagree:\n  - question: {sample[0]}\n    criteria: [lesson_content, answerable, duplicate]\n"
-        "  - question: jingjixue/q99\n    criteria: [answerable]\n", encoding="utf-8")
+        f'sample: "{sid}"\ndisagree:\n  - question: {sample[0]}\n    criteria: [lesson_content, answerable, duplicate]\n'
+        "  - question: jingjixue/q99\n    criteria: [answerable]\n  - just text\n", encoding="utf-8")
     text = P.report(root)
     assert "the user agrees with 6 of 8 verdicts (75%)" in text
     assert "- audit.yaml: `duplicate` is not a criterion" in text
     assert "- audit.yaml: `jingjixue/q99` is not in the sample" in text
-    (root / "audit.yaml").write_text("seed: 11\ndisagree: []\n", encoding="utf-8")
+    assert "- audit.yaml: `just text` is not an entry with question and criteria" in text
+    (root / "audit.yaml").write_text(f'sample: "{sid}"\ndisagree: []\n', encoding="utf-8")
     assert "agrees with 8 of 8 verdicts (100%)" in P.report(root)
-    (root / "audit.yaml").write_text("seed: 5\ndisagree: []\n", encoding="utf-8")
-    assert "Audit: **not counted**: audit.yaml is for seed 5, the sample now is seed 11." in P.report(root)
+    (root / "audit.yaml").write_text("sample: 0123456789ab\ndisagree: []\n", encoding="utf-8")
+    assert "Audit: **not counted**: audit.yaml is for sample 0123456789ab" in P.report(root)
+    (root / "audit.yaml").write_text("sample: [\n", encoding="utf-8")
+    assert "Audit: **not counted**: audit.yaml is not valid YAML" in P.report(root)
+    for bad in ("- a list\n", f"sample: {sid}\ndisagree: jingjixue/q01\n"):
+        (root / "audit.yaml").write_text(bad, encoding="utf-8")
+        assert "Audit: **not counted**: audit.yaml needs `sample:` and a `disagree:` list." in P.report(root)
+
+
+def test_an_audit_does_not_carry_over_to_new_verdicts(run46: Path) -> None:
+    root = make_results(run46)
+    sid = R.audit_id(json.loads((root / "results.json").read_text(encoding="utf-8")))
+    (root / "audit.yaml").write_text(f"sample: {sid}\ndisagree: []\n", encoding="utf-8")
+    flipped = {**VERDICTS, "answerable": {"pass": False, "why": "not in the cited segments"}}
+    R.review(root, lambda p: (json.dumps(flipped), "claude-x"), again=True)
+    results = json.loads((root / "results.json").read_text(encoding="utf-8"))
+    assert results["audit"]["seed"] == 11 and R.audit_id(results) != sid
+    assert f"Audit: **not counted**: audit.yaml is for sample {sid}" in P.report(root)
+    R.review(root, lambda p: (json.dumps(VERDICTS), "claude-x"), again=True)
+    assert "agrees with 8 of 8 verdicts (100%)" in P.report(root)      # same verdicts again: the audit holds
 
 
 def test_comparison_of_two_runs(run46: Path, tmp_path: Path) -> None:

@@ -10,8 +10,8 @@ requested type and difficulty, and the other questions of the draft (for duplica
 critic saw or said beyond the questions. Each verdict goes into results.json (``questions[].rating``) with the
 reviewer model and the hash of the reviewer prompt (system prompt, rubric, layout). A rating made with another
 prompt is made again; --again rates every question again. Once every question is rated, 10 % of them, at least 2,
-are drawn with a recorded seed for the user's audit (``audit``; report.py lists them). Exit code 1 while any
-question is unrated.
+are drawn with a recorded seed for the user's audit (``audit``; report.py lists them with the id an audit.yaml
+must carry). Exit code 1 while any question is unrated, a failed reviewer run included.
 """
 
 from __future__ import annotations
@@ -116,12 +116,26 @@ def claude_runner(claude: str, model: str) -> Runner:
 def rate(prompt: str, runner: Runner) -> dict[str, Any]:
     last = ""
     for _ in range(2):
-        text, model = runner(prompt)
+        try:
+            text, model = runner(prompt)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            return {"error": f"reviewer run failed: {exc}"[:300]}
         try:
             return {"verdicts": parse_rating(text), "model": model}
         except (ValueError, json.JSONDecodeError) as exc:
             last = f"{exc}: {text[:200]}"
     return {"error": f"unreadable reply: {last}"}
+
+
+def audit_id(results: dict[str, Any]) -> str | None:
+    """Names the sample and the pass/fail verdicts on it: an audit.yaml made for other verdicts does not count."""
+    audit = results.get("audit")
+    if not audit:
+        return None
+    qs = {f"{m['case']}/{q['slot_id']}": q for m in results["missions"] for q in m.get("questions") or []}
+    shown = [[k, {c: v["pass"] for c, v in (qs[k].get("rating") or {}).get("verdicts", {}).items()}]
+             for k in audit["sample"]]
+    return hashlib.sha256(json.dumps([audit["seed"], shown], sort_keys=True).encode()).hexdigest()[:12]
 
 
 def audit_sample(keys: list[str], seed: int) -> list[str]:

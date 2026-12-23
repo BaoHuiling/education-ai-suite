@@ -3,6 +3,7 @@
 """The reviewer: what its prompt holds, how its answers are read, the audit sample. No Claude: a fake runner."""
 
 import json
+import subprocess
 from pathlib import Path
 
 import measure as M
@@ -105,6 +106,24 @@ def test_an_unreadable_answer_is_retried_once_then_recorded(run46: Path) -> None
     assert all(q["rating"]["error"].startswith("unreadable reply") for q in qs[1:])
     assert out["review"]["unrated"] == ["case0/q02", "case0/q03", "case0/q04"]
     assert "audit" not in out                             # the sample waits until every question is rated
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("Not logged in"), subprocess.TimeoutExpired("claude", 300)])
+def test_a_failed_reviewer_run_leaves_the_question_unrated(run46: Path, exc: Exception) -> None:
+    root = results_from(run46)
+    calls = []
+
+    def runner(prompt: str) -> tuple[str, str]:
+        calls.append(prompt)
+        if len(calls) == 2:
+            raise exc
+        return json.dumps(GOOD), "m"
+
+    assert R.main([str(root)], runner=runner) == 1
+    out = read_json(root / "results.json")
+    assert len(calls) == 4 and out["review"]["unrated"] == ["case0/q02"]
+    assert out["missions"][0]["questions"][1]["rating"]["error"].startswith("reviewer run failed")
+    assert R.main([str(root)], runner=lambda p: (json.dumps(GOOD), "m")) == 0
 
 
 def test_a_changed_prompt_rates_again(run46: Path, monkeypatch: pytest.MonkeyPatch) -> None:
