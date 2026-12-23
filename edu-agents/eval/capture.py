@@ -45,9 +45,12 @@ class CaptureProxy:
         with self._lock:
             self._folder = folder or self.unassigned
 
-    def save(self, record: dict[str, Any]) -> None:
+    def folder(self) -> Path:
         with self._lock:
-            folder = self._folder
+            return self._folder
+
+    def save(self, record: dict[str, Any], folder: Path) -> None:
+        with self._lock:
             n = self._counts.get(folder, len(list(folder.glob("*.json"))) if folder.is_dir() else 0) + 1
             self._counts[folder] = n
         folder.mkdir(parents=True, exist_ok=True)
@@ -86,6 +89,7 @@ def _handler(proxy: CaptureProxy) -> type[http.server.BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            folder = proxy.folder()       # a call still running after its mission ended stays with that mission
             started = datetime.now(UTC).isoformat(timespec="milliseconds")
             t0 = time.monotonic()
             out = self._forward(body)
@@ -95,7 +99,7 @@ def _handler(proxy: CaptureProxy) -> type[http.server.BaseHTTPRequestHandler]:
             status, data, ctype, extra = out
             proxy.save({"path": self.path, "status": status, "started_at": started,
                         "seconds": round(time.monotonic() - t0, 2), "stage": self.headers.get("x-sc-stage"),
-                        "request": _json_or_text(body), "response": _json_or_text(data)})
+                        "request": _json_or_text(body), "response": _json_or_text(data)}, folder)
             self._reply(status, data, ctype, extra)
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002

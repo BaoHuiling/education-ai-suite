@@ -41,7 +41,8 @@ def measure(mdir: Path) -> dict[str, Any]:
     mission = read_json(mdir / "mission.json", {})
     events = events_of(mdir)
     draft = draft_events(events)
-    reached = bool(draft) and draft[-1]["type"] == "interrupt.opened"
+    reached = bool(draft) and draft[-1]["type"] == "interrupt.opened" \
+        and (draft[-1]["data"].get("interrupt") or {}).get("kind") == "output_review"
     artifact = read_json(mdir / "artifact.json")
     segments = read_json(mdir / "segments.json", [])
     wall = ts(draft[-1]["ts"]) - ts(draft[0]["ts"]) if draft else None
@@ -195,8 +196,8 @@ def reply_text(capture: dict[str, Any]) -> str:
 
 
 def needs_repair(text: str) -> bool:
-    """Whether strict JSON parsing rejects a reply that has JSON in it: the case edu-agents' ``parse_json``
-    hands to json-repair."""
+    """Whether a reply with JSON in it goes to json-repair: the same strict step as edu-agents' ``parse_json``
+    (code fence, first ``{`` or ``[``, ``raw_decode``, so text after the JSON is ignored)."""
     text = text.strip()
     fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
     if fence:

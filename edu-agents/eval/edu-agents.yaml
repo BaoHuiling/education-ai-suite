@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 # edu-agents for an evaluation run (README.md): SC on this machine, classes through SC's sessions API, model calls
-# through run.py's capture proxy on port 8002. Give each run a new data folder: approved drafts of an earlier run
-# would be found by item_search.
+# through run.py's capture proxy on port 8002 (it listens only while run.py runs; until then edu-agents reports SC
+# as unreachable). Give each run a new data folder, so that runs stay apart.
 #   .venv/Scripts/python -m edu_agents --config eval/edu-agents.yaml --data-root <results folder>/ea-data
 data_root: .dev-data/eval
 sc_url: http://127.0.0.1:8000

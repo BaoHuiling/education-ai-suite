@@ -65,7 +65,34 @@ def test_capture_roles_fall_back_to_the_request_content(run46: Path) -> None:
     assert M.capture_roles([critic], []) == ["critic"]
 
 
+def test_measurements_of_a_fallback_run_with_critic_passes(run2: Path) -> None:
+    """The event texts here are edu-agents' own (PTL run 2, the code m2/integration started from)."""
+    x = M.measure(run2)
+    assert x["plan_source"] == "scripted_fallback" and x["fallback"] == "planner_invalid_output"
+    assert x["invalid_outputs"] == {"planner": 2, "writer": 0}
+    assert {r: v["calls"] for r, v in x["llm"]["by_role"].items()} == {"planner": 3, "writer": 6, "critic": 3}
+    assert x["llm"]["finish_reasons"] == {"tool_calls": 1, "error": 2, "stop": 9}
+    assert x["writer_json_repairs"] == {"measured": True, "replies": 6, "repaired": 2}
+    assert x["rewrites"] == {"after_validate": 0, "after_critic": 2, "questions": 8}
+    assert x["critic"] == [{"summary": "problems", "flagged": ["q1", "q2", "q3", "q4"]}] * 3
+    assert len(x["warnings"]) == 4 and x["warnings"][1] == "q2: not answerable from the cited class segments"
+    assert x["class_span"] == {"start_s": 240.0, "end_s": 891.0, "span_s": 651.0, "class_s": 1030.0,
+                               "fraction": 0.632}
+    assert x["wall_s"] == 157.0 and x["draft"] is True
+
+
+def test_a_mission_stopped_at_another_interrupt_has_no_draft(run46: Path) -> None:
+    ev = read_json(run46 / "events.json")
+    last = next(e for e in ev["events"] if e["type"] == "interrupt.opened")
+    last["data"]["interrupt"]["kind"] = "question"
+    write_json(run46 / "events.json", ev)
+    x = M.measure(run46)
+    assert x["draft"] is False and x["warnings"] == []
+    assert x["done_criterion"]["met"] is False
+
+
 def test_needs_repair() -> None:
+    assert not M.needs_repair('{"items": []} and some words after it')    # as parse_json: raw_decode
     assert not M.needs_repair('{"items": []}')
     assert not M.needs_repair('Here it is:\n```json\n{"items": [1, 2]}\n```')
     assert not M.needs_repair("no JSON at all")

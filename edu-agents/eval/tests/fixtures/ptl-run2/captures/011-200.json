@@ -1,0 +1,41 @@
+{
+ "path": "/v1/chat/completions",
+ "status": 200,
+ "seconds": 17.0,
+ "stage": "edu_agents",
+ "request": {
+  "max_completion_tokens": 1500,
+  "stream": false,
+  "temperature": 0.7,
+  "enable_thinking": false,
+  "tool_choice": "none",
+  "messages": [
+   {
+    "role": "user",
+    "content": "EVIDENCE: SPEC: placeholder"
+   }
+  ]
+ },
+ "response": {
+  "id": "e2e878a9-b96e-41aa-8802-a7c7edecec7c",
+  "object": "chat.completion",
+  "created": 1797911098,
+  "model": "Qwen/Qwen3-VL-8B-Instruct",
+  "system_fingerprint": null,
+  "choices": [
+   {
+    "index": 0,
+    "message": {
+     "role": "assistant",
+     "content": "{\"items\": [{\"slot_id\": \"q3\", \"type\": \"single_choice\", \"stem\": \"placeholder\", \"options\": [\"placeholder\", \"placeholder\", \"placeholder\", \"placeholder\"], \"answer\": \"B\", \"explanation\": \"placeholder\", \"knowledge_point\": \"placeholder\", \"difficulty\": \"basic\", \"evidence\": [\"s0345\", \"s0346\", \"s0347\"]}, {\"slot_id\": \"q4\", \"type\": \"short_answer\", \"stem\": \"placeholder\", \"options\": [], \"answer\": \"placeholder\", \"explanation\": \"placeholder\", \"knowledge_point\": \"placeholder\", \"difficulty\": \"medium\", \"evidence\": [\"s0264\", \"s0265\", \"s0266\"]}] }"
+    },
+    "finish_reason": "stop"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1069,
+   "completion_tokens": 310,
+   "total_tokens": 1379
+  }
+ }
+}

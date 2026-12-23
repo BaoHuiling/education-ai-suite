@@ -1,0 +1,29 @@
+{
+ "id": "ptl-run2",
+ "path": "placeholder.wav",
+ "language": "zh",
+ "subject": "placeholder",
+ "length_min": 5,
+ "mission": {
+  "locale": "zh-CN",
+  "params": {
+   "question_count": 4,
+   "grade": 9
+  }
+ },
+ "platform": "ptl",
+ "sc_session_id": "20261023-164634-f526",
+ "request": {
+  "agent": "homework",
+  "locale": "zh-CN",
+  "inputs": {
+   "session": {
+    "sc_session_id": "20261023-164634-f526"
+   }
+  },
+  "params": {
+   "question_count": 4,
+   "grade": 9
+  }
+ }
+}
