@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# Evaluation set of M2 (M2-plan §4.1). path: relative to the data root given on the command line
+# (on the Windows dev box C:\Users\intel\Desktop\test documents). length_min from ffprobe.
+# mission: the homework mission's locale and params (params_schema of packs/homework); grade 12 stands for
+# university classes, the schema's maximum. sc_session: written by process.py, one per platform.
+recordings:
+  - id: yingzi
+    path: audio/yingzidemimi.wav
+    language: zh
+    subject: primary science, 影子的秘密 (shadows)
+    length_min: 45
+    mission:
+      locale: zh-CN
+      params: {question_count: 4, grade: 5}
+    sc_session:
+      windows: null
+      ptl: null
+      linux: null
+  - id: jingjixue
+    path: audio/jingjixue_70min.wav
+    language: zh
+    subject: university economics, 经济学原理
+    length_min: 70
+    mission:
+      locale: zh-CN
+      params: {question_count: 4, grade: 12}
+    sc_session:
+      windows: null
+      ptl: null
+      linux: null
+  - id: chemistry
+    path: content search test document/content search test document/Chemistry_lecture 1.mp4
+    language: en
+    subject: chemistry lecture
+    length_min: 50
+    mission:
+      locale: en-US
+      params: {question_count: 4, grade: 12}
+    sc_session:
+      windows: null
+      ptl: null
+      linux: null

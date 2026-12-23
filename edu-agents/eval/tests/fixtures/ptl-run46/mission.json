@@ -1,0 +1,254 @@
+{
+ "id": "msn_01MAGDPJ2NN9SMH0AG2A0XSBM3",
+ "agent": {
+  "id": "homework",
+  "version": "0.1.0"
+ },
+ "status": "waiting",
+ "phase": "output_review",
+ "phases": [
+  {
+   "id": "admit",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Prepare inputs"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "intake",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Understand request"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "ensure",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Check inputs"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "planner",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Plan"
+   },
+   "kind": "llm",
+   "state": "done"
+  },
+  {
+   "id": "tools",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Read materials"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "check_plan",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Check plan"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "dispatch",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Dispatch"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "write",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Write"
+   },
+   "kind": "llm",
+   "state": "done"
+  },
+  {
+   "id": "collect",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Collect"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "validate",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Validate"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "save_draft",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Save draft"
+   },
+   "kind": "code",
+   "state": "done"
+  },
+  {
+   "id": "output_review",
+   "label": {
+    "zh-CN": "placeholder",
+    "en-US": "Review"
+   },
+   "kind": "interrupt",
+   "state": "waiting"
+  }
+ ],
+ "interrupt": {
+  "id": "itr_01MAGDS26FFHR9AJJ644J7RZD6",
+  "kind": "output_review",
+  "prompt": {
+   "zh-CN": "placeholder",
+   "en-US": "Review the draft"
+  },
+  "artifact": {
+   "artifact_id": "art_01MAGDS25TRA350JQ6B6FCXZ7S",
+   "version": 1,
+   "sha256": "sha256:d35696f7180ea6b303c5f6dc8934009f74dabb3ccfda9f491105c00a59785989"
+  },
+  "targets": [
+   "q01",
+   "q02",
+   "q03",
+   "q04"
+  ],
+  "warnings": [
+   "q01: mentions evidence ids s0005; students never see them"
+  ],
+  "edit_problems": [],
+  "actions": [
+   "approve",
+   "edit",
+   "revise",
+   "regenerate",
+   "redirect",
+   "reject"
+  ],
+  "round": 0,
+  "rounds_note": null,
+  "payload_schema": {
+   "edit": {
+    "type": "object",
+    "properties": {
+     "content": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "content"
+    ],
+    "additionalProperties": false
+   },
+   "revise": {
+    "type": "object",
+    "properties": {
+     "targets": {
+      "type": "array",
+      "items": {
+       "enum": [
+        "q01",
+        "q02",
+        "q03",
+        "q04"
+       ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+     },
+     "feedback": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "targets"
+    ],
+    "additionalProperties": false
+   },
+   "redirect": {
+    "type": "object",
+    "properties": {
+     "comment": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "required": [
+     "comment"
+    ]
+   }
+  }
+ },
+ "inputs": {
+  "session": [
+   {
+    "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+    "version": 1,
+    "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759"
+   }
+  ]
+ },
+ "input_titles": [
+  "SC session 20261023-163737-10f6"
+ ],
+ "params": {
+  "question_count": 4,
+  "grade": 9,
+  "question_types": [
+   "single_choice",
+   "short_answer"
+  ],
+  "difficulty": [
+   "basic",
+   "medium"
+  ]
+ },
+ "goal": null,
+ "locale": "zh-CN",
+ "plan_source": "llm",
+ "round": 0,
+ "budget": {
+  "llm_calls": {
+   "used": 6,
+   "limit": 16
+  },
+  "wall_s": {
+   "used": 82.0,
+   "limit": 600.0
+  }
+ },
+ "outputs": [
+  {
+   "artifact_id": "art_01MAGDS25TRA350JQ6B6FCXZ7S",
+   "version": 1
+  }
+ ],
+ "outcome": null,
+ "created_by": "local",
+ "created_at": "2026-12-23T03:04:15Z",
+ "updated_at": "2026-12-23T03:05:37Z"
+}

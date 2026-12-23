@@ -1,0 +1,94 @@
+{
+ "path": "/v1/chat/completions",
+ "status": 200,
+ "seconds": 6.1,
+ "stage": "edu_agents",
+ "request": {
+  "max_completion_tokens": 900,
+  "stream": false,
+  "temperature": 0.2,
+  "enable_thinking": false,
+  "tool_choice": "required",
+  "parallel_tool_calls": true,
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "session_get_segments"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "session_get_summary"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "session_search_transcript"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "finish_plan"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "abstain"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ask_teacher"
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "system",
+    "content": "placeholder"
+   },
+   {
+    "role": "user",
+    "content": "placeholder"
+   }
+  ]
+ },
+ "response": {
+  "id": "f3abe174-3e98-4185-97e2-2f5f6e05811f",
+  "object": "chat.completion",
+  "created": 1797995061,
+  "model": "Qwen/Qwen3-VL-8B-Instruct",
+  "system_fingerprint": null,
+  "choices": [
+   {
+    "index": 0,
+    "message": {
+     "role": "assistant",
+     "content": null,
+     "tool_calls": [
+      {
+       "id": "call_32ad492986e44eabbb464600",
+       "type": "function",
+       "function": {
+        "name": "session_get_segments",
+        "arguments": "{\"topic_ids\": [\"t1\", \"t2\", \"t3\", \"t4\", \"t5\", \"t6\", \"t7\", \"t8\", \"t9\", \"t10\", \"t11\", \"t12\", \"t13\", \"t14\", \"t15\"]}"
+       }
+      }
+     ]
+    },
+    "finish_reason": "tool_calls"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 2013,
+   "completion_tokens": 84,
+   "total_tokens": 2097
+  }
+ }
+}
