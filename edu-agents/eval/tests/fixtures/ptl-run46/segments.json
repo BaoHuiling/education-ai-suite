@@ -1,0 +1,191 @@
+[
+ {
+  "seg_id": "s0003",
+  "start_s": 8.0,
+  "end_s": 14.0,
+  "role": "unknown",
+  "text": "segment s0003 placeholder"
+ },
+ {
+  "seg_id": "s0004",
+  "start_s": 15.0,
+  "end_s": 17.0,
+  "role": "unknown",
+  "text": "segment s0004 placeholder"
+ },
+ {
+  "seg_id": "s0005",
+  "start_s": 18.0,
+  "end_s": 20.0,
+  "role": "unknown",
+  "text": "segment s0005 placeholder"
+ },
+ {
+  "seg_id": "s0006",
+  "start_s": 21.0,
+  "end_s": 22.0,
+  "role": "unknown",
+  "text": "segment s0006 placeholder"
+ },
+ {
+  "seg_id": "s0007",
+  "start_s": 23.0,
+  "end_s": 23.0,
+  "role": "unknown",
+  "text": "segment s0007 placeholder"
+ },
+ {
+  "seg_id": "s0008",
+  "start_s": 24.0,
+  "end_s": 26.0,
+  "role": "unknown",
+  "text": "segment s0008 placeholder"
+ },
+ {
+  "seg_id": "s0011",
+  "start_s": 30.0,
+  "end_s": 33.0,
+  "role": "unknown",
+  "text": "segment s0011 placeholder"
+ },
+ {
+  "seg_id": "s0012",
+  "start_s": 33.0,
+  "end_s": 35.0,
+  "role": "unknown",
+  "text": "segment s0012 placeholder"
+ },
+ {
+  "seg_id": "s0013",
+  "start_s": 38.0,
+  "end_s": 41.0,
+  "role": "unknown",
+  "text": "segment s0013 placeholder"
+ },
+ {
+  "seg_id": "s0014",
+  "start_s": 43.0,
+  "end_s": 47.0,
+  "role": "unknown",
+  "text": "segment s0014 placeholder"
+ },
+ {
+  "seg_id": "s0015",
+  "start_s": 47.0,
+  "end_s": 51.0,
+  "role": "unknown",
+  "text": "segment s0015 placeholder"
+ },
+ {
+  "seg_id": "s0016",
+  "start_s": 51.0,
+  "end_s": 53.0,
+  "role": "unknown",
+  "text": "segment s0016 placeholder"
+ },
+ {
+  "seg_id": "s0017",
+  "start_s": 53.0,
+  "end_s": 54.0,
+  "role": "unknown",
+  "text": "segment s0017 placeholder"
+ },
+ {
+  "seg_id": "s0018",
+  "start_s": 54.0,
+  "end_s": 55.0,
+  "role": "unknown",
+  "text": "segment s0018 placeholder"
+ },
+ {
+  "seg_id": "s0019",
+  "start_s": 56.0,
+  "end_s": 57.0,
+  "role": "unknown",
+  "text": "segment s0019 placeholder"
+ },
+ {
+  "seg_id": "s0020",
+  "start_s": 57.0,
+  "end_s": 59.0,
+  "role": "unknown",
+  "text": "segment s0020 placeholder"
+ },
+ {
+  "seg_id": "s0021",
+  "start_s": 59.0,
+  "end_s": 59.0,
+  "role": "unknown",
+  "text": "segment s0021 placeholder"
+ },
+ {
+  "seg_id": "s0022",
+  "start_s": 60.0,
+  "end_s": 62.0,
+  "role": "unknown",
+  "text": "segment s0022 placeholder"
+ },
+ {
+  "seg_id": "s0023",
+  "start_s": 62.0,
+  "end_s": 63.0,
+  "role": "unknown",
+  "text": "segment s0023 placeholder"
+ },
+ {
+  "seg_id": "s0027",
+  "start_s": 67.0,
+  "end_s": 71.0,
+  "role": "unknown",
+  "text": "segment s0027 placeholder"
+ },
+ {
+  "seg_id": "s0115",
+  "start_s": 255.0,
+  "end_s": 257.0,
+  "role": "unknown",
+  "text": "segment s0115 placeholder"
+ },
+ {
+  "seg_id": "s0116",
+  "start_s": 257.0,
+  "end_s": 258.0,
+  "role": "unknown",
+  "text": "segment s0116 placeholder"
+ },
+ {
+  "seg_id": "s0117",
+  "start_s": 259.0,
+  "end_s": 260.0,
+  "role": "unknown",
+  "text": "segment s0117 placeholder"
+ },
+ {
+  "seg_id": "s0118",
+  "start_s": 260.0,
+  "end_s": 265.0,
+  "role": "unknown",
+  "text": "segment s0118 placeholder"
+ },
+ {
+  "seg_id": "s0121",
+  "start_s": 270.0,
+  "end_s": 271.0,
+  "role": "unknown",
+  "text": "segment s0121 placeholder"
+ },
+ {
+  "seg_id": "s0122",
+  "start_s": 272.0,
+  "end_s": 273.0,
+  "role": "unknown",
+  "text": "segment s0122 placeholder"
+ },
+ {
+  "seg_id": "s0123",
+  "start_s": 273.0,
+  "end_s": 275.0,
+  "role": "unknown",
+  "text": "segment s0123 placeholder"
+ }
+]

@@ -1,0 +1,349 @@
+{
+ "id": "art_01MAGDS25TRA350JQ6B6FCXZ7S",
+ "type": "core.assessment",
+ "version": 1,
+ "title": "title placeholder",
+ "scope": {
+  "school": "default",
+  "teacher": "local"
+ },
+ "owner": "local",
+ "source": {
+  "kind": "agent",
+  "ref": null,
+  "mission_id": "msn_01MAGDPJ2NN9SMH0AG2A0XSBM3",
+  "agent": "homework@0.1.0",
+  "imported_at": null
+ },
+ "fields": {
+  "locale": "zh-CN",
+  "item_count": 4,
+  "question_types": [
+   "short_answer",
+   "single_choice"
+  ],
+  "warnings": [
+   "q01: mentions evidence ids s0005; students never see them"
+  ],
+  "session_material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+  "grade": 9
+ },
+ "files": [
+  {
+   "role": "content",
+   "sha256": "sha256:f9c78d8bda6c875b0aa40c7fb5176ef8fa5f5eef2fa880baa1ca87fb0c7b69fd",
+   "mime": "application/json",
+   "size": 2732,
+   "name": "content.json"
+  }
+ ],
+ "derived": {},
+ "index": {},
+ "pii": false,
+ "retention": {
+  "policy": "default",
+  "delete_after": null
+ },
+ "status": "active",
+ "supersedes": null,
+ "review": {
+  "state": "in_review",
+  "approved_by": null,
+  "approved_at": null,
+  "approval_hash": null,
+  "approved_version": null
+ },
+ "evidence": [
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0005",
+    "start_s": 18.0,
+    "end_s": 20.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0006",
+    "start_s": 21.0,
+    "end_s": 22.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0007",
+    "start_s": 23.0,
+    "end_s": 23.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0008",
+    "start_s": 24.0,
+    "end_s": 26.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0014",
+    "start_s": 43.0,
+    "end_s": 47.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0015",
+    "start_s": 47.0,
+    "end_s": 51.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0016",
+    "start_s": 51.0,
+    "end_s": 53.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0115",
+    "start_s": 255.0,
+    "end_s": 257.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0116",
+    "start_s": 257.0,
+    "end_s": 258.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0117",
+    "start_s": 259.0,
+    "end_s": 260.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0118",
+    "start_s": 260.0,
+    "end_s": 265.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0121",
+    "start_s": 270.0,
+    "end_s": 271.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0122",
+    "start_s": 272.0,
+    "end_s": 273.0
+   }
+  },
+  {
+   "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+   "version": 1,
+   "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+   "locator": {
+    "kind": "segment",
+    "seg_id": "s0123",
+    "start_s": 273.0,
+    "end_s": 275.0
+   }
+  }
+ ],
+ "content_sha256": "sha256:d35696f7180ea6b303c5f6dc8934009f74dabb3ccfda9f491105c00a59785989",
+ "created_at": "2026-12-23T03:05:37Z",
+ "updated_at": "2026-12-23T03:05:37Z",
+ "versions": [
+  1
+ ],
+ "content": {
+  "items": [
+   {
+    "answer": "B",
+    "difficulty": "basic",
+    "evidence": [
+     "s0005",
+     "s0006",
+     "s0007",
+     "s0008"
+    ],
+    "explanation": "explanation placeholder",
+    "knowledge_point": "knowledge_point placeholder",
+    "options": [
+     "options placeholder",
+     "options placeholder",
+     "options placeholder",
+     "options placeholder"
+    ],
+    "slot_id": "q01",
+    "stem": "stem placeholder",
+    "type": "single_choice"
+   },
+   {
+    "answer": "answer placeholder",
+    "difficulty": "basic",
+    "evidence": [
+     "s0014",
+     "s0015",
+     "s0016"
+    ],
+    "explanation": "explanation placeholder",
+    "knowledge_point": "knowledge_point placeholder",
+    "options": [],
+    "slot_id": "q02",
+    "stem": "stem placeholder",
+    "type": "short_answer"
+   },
+   {
+    "answer": "B",
+    "difficulty": "medium",
+    "evidence": [
+     "s0118",
+     "s0121",
+     "s0122",
+     "s0123"
+    ],
+    "explanation": "explanation placeholder",
+    "knowledge_point": "knowledge_point placeholder",
+    "options": [
+     "options placeholder",
+     "options placeholder",
+     "options placeholder",
+     "options placeholder"
+    ],
+    "slot_id": "q03",
+    "stem": "stem placeholder",
+    "type": "single_choice"
+   },
+   {
+    "answer": "answer placeholder",
+    "difficulty": "medium",
+    "evidence": [
+     "s0115",
+     "s0116",
+     "s0117"
+    ],
+    "explanation": "explanation placeholder",
+    "knowledge_point": "knowledge_point placeholder",
+    "options": [],
+    "slot_id": "q04",
+    "stem": "stem placeholder",
+    "type": "short_answer"
+   }
+  ],
+  "plan": {
+   "notes": "notes placeholder",
+   "slots": [
+    {
+     "difficulty": "basic",
+     "evidence": [
+      "s0005",
+      "s0006",
+      "s0007",
+      "s0008"
+     ],
+     "id": "q01",
+     "intent": "intent placeholder",
+     "source": "generate",
+     "type": "single_choice"
+    },
+    {
+     "difficulty": "basic",
+     "evidence": [
+      "s0014",
+      "s0015",
+      "s0016"
+     ],
+     "id": "q02",
+     "intent": "intent placeholder",
+     "source": "generate",
+     "type": "short_answer"
+    },
+    {
+     "difficulty": "medium",
+     "evidence": [
+      "s0118",
+      "s0121",
+      "s0122",
+      "s0123"
+     ],
+     "id": "q03",
+     "intent": "intent placeholder",
+     "source": "generate",
+     "type": "single_choice"
+    },
+    {
+     "difficulty": "medium",
+     "evidence": [
+      "s0115",
+      "s0116",
+      "s0117"
+     ],
+     "id": "q04",
+     "intent": "intent placeholder",
+     "source": "generate",
+     "type": "short_answer"
+    }
+   ]
+  }
+ }
+}

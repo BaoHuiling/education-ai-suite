@@ -1,0 +1,92 @@
+<!-- SPDX-FileCopyrightText: (C) 2026 Intel Corporation -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# Evaluation harness
+
+Runs the evaluation set (three class recordings) through edu-agents and writes one results file per run: the
+measurements per mission. Every M2 change to the homework agent is judged by comparing two such files.
+
+| File | What it does |
+|---|---|
+| `dataset.yaml` | the recordings: path under a data root, language, subject, length, mission locale and params, SC session id per platform |
+| `process.py` | puts the recordings through Smart Classroom once per platform and writes the session ids into `dataset.yaml` |
+| `run.py` | one homework mission per recording against a running edu-agents: follows it to the draft, approves, exports, saves everything, writes `results.json` |
+| `capture.py` | the recording proxy `run.py` runs for edu-agents' model calls |
+| `measure.py` | the measurements of one mission from its saved files; `python eval/measure.py <results folder>` re-measures a run |
+| `edu-agents.yaml` | edu-agents settings for a run: classes through SC's sessions API, model calls through the proxy |
+| `tests/` | offline tests (no SC, no network): `pytest eval/tests`. `tests/make_fixture.py` turns a saved mission into a fixture without class content |
+
+Results hold class content (questions, transcript segments, prompts): keep them outside the repository.
+
+## Measurements
+
+Per mission, from its events, draft and model calls, up to the draft (the first teacher review):
+
+| Field | Meaning |
+|---|---|
+| `wall_s` | request to draft, from the mission's event times (`runtime_wall_s`: the runtime's own count) |
+| `llm` | model calls by role (calls, seconds, tokens) and finish reasons |
+| `plan_source`, `fallback` | `llm` or the fixed-step plan, and the reason for the fallback |
+| `invalid_outputs` | planner replies that were not a valid tool call; writer replies that gave no item |
+| `writer_json_repairs` | writer replies that strict JSON parsing rejects (edu-agents then uses json-repair); only with captures |
+| `rewrites` | rewrite rounds sent back by the structural check and by the critic, and the questions in them |
+| `critic` | per critic pass: its summary and the questions it flagged |
+| `warnings` | the warnings shown to the teacher with the draft |
+| `class_span` | first and last second the questions cite, the class length and the share between them |
+| `done_criterion` | recordings of 60 minutes or more: draft within 600 s |
+
+`results.json` also records what was under test: the edu-agents and SC code (commit, uncommitted changes), the
+edu-agents version, SC's health, the model, the platform, and whether edu-agents' data folder was new.
+
+## Run on Windows
+
+1. Smart Classroom from the sibling `smart-classroom/Windows`, with `models.text_gen.vlm_name: Qwen/Qwen3.5-9B`
+   (M2 validates no other model) and `app.language` matching the recordings: SC transcribes in that language.
+   From Git Bash, start it without the msys folders on `PATH` (otherwise SC's File Ingest hangs).
+2. Once per platform, the zh recordings with SC on `app.language: zh`, then the en one with `en`:
+
+   ```bash
+   .venv/Scripts/python eval/process.py --platform windows --data-root "C:/Users/<you>/Desktop/test documents" --language zh
+   ```
+
+   Each recording takes SC's transcript, summary, mind map and topic stages (`POST /api/v1/sessions/process`);
+   the video's audio track is extracted with ffmpeg first, because SC takes audio files only.
+3. edu-agents with a new data folder per run (approved drafts of an earlier run would be found by `item_search`):
+
+   ```bash
+   .venv/Scripts/python -m edu_agents --config eval/edu-agents.yaml --data-root <results folder>/ea-data
+   ```
+
+4. The run, in a new results folder:
+
+   ```bash
+   .venv/Scripts/python eval/run.py --platform windows --out <results folder>
+   ```
+
+   If port 8100 is taken, start edu-agents with `--port <port>` and give `run.py --api http://127.0.0.1:<port>`.
+
+## Run on the PTL box
+
+Same steps on the box, with the edu-agents and SC code copied there (`git archive`; write the commit into
+`edu-agents/.source-commit` so the results name it) and the recordings copied to a data root on the box. A process
+started with `Start-Process` dies when its SSH session ends: run SC, edu-agents, `process.py` and `run.py` each in the
+foreground of an `ssh` session that the dev box keeps open in the background; their output comes back over SSH. Copy
+the session ids `process.py` prints into `dataset.yaml` in the repository, and the results folder back.
+
+## Linux
+
+`--platform linux` is accepted; the runs wait until the Linux SC runs Qwen3.5-9B and has the sessions API.
+
+## What it replaces
+
+The scripts copied between the run folders of M1:
+
+| Old | Now |
+|---|---|
+| `follow.py` (start and follow a mission) | `run.py` |
+| `finish.py` (approve, export) | `run.py` |
+| `proxy.py` (record model calls) | `capture.py`, run by `run.py` |
+| `batch_summary.py` (one row per mission) | `measure.py`, `results.json` |
+| `timeline.py`, `critic_stats.py` (calls, phases, critic verdicts) | `measure.py` for the counts; the step-by-step view stays a debugging tool |
+| `show.py` (print the draft) | the questions in `results.json` |
+
+`replay.py`, `checks.py` and the `probe_*.py` scripts are debugging tools and stay out of the harness.

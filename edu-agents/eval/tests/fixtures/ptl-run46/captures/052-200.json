@@ -1,0 +1,41 @@
+{
+ "path": "/v1/chat/completions",
+ "status": 200,
+ "seconds": 20.1,
+ "stage": "edu_agents",
+ "request": {
+  "max_completion_tokens": 1500,
+  "stream": false,
+  "temperature": 0.7,
+  "enable_thinking": false,
+  "tool_choice": "none",
+  "messages": [
+   {
+    "role": "user",
+    "content": "EVIDENCE: SPEC: placeholder"
+   }
+  ]
+ },
+ "response": {
+  "id": "b6da9d7c-e08c-402c-8770-4911916b781e",
+  "object": "chat.completion",
+  "created": 1797995119,
+  "model": "Qwen/Qwen3-VL-8B-Instruct",
+  "system_fingerprint": null,
+  "choices": [
+   {
+    "index": 0,
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"items\": [\n    {\n      \"slot_id\": \"q03\",\n      \"type\": \"single_choice\",\n      \"stem\": \"placeholder\",\n      \"options\": [\n        \"placeholder\",\n        \"placeholder\",\n        \"placeholder\",\n        \"placeholder\"\n      ],\n      \"answer\": \"B\",\n      \"explanation\": \"placeholder\",\n      \"knowledge_point\": \"placeholder\",\n      \"difficulty\": \"medium\",\n      \"evidence\": [\"s0118\", \"s0121\", \"s0122\", \"s0123\"]\n    },\n    {\n      \"slot_id\": \"q04\",\n      \"type\": \"short_answer\",\n      \"stem\": \"placeholder\",\n      \"options\": [],\n      \"answer\": \"placeholder\",\n      \"explanation\": \"placeholder\",\n      \"knowledge_point\": \"placeholder\",\n      \"difficulty\": \"medium\",\n      \"evidence\": [\"s0115\", \"s0116\", \"s0117\"]\n    }\n  ]\n}"
+    },
+    "finish_reason": "stop"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1022,
+   "completion_tokens": 367,
+   "total_tokens": 1389
+  }
+ }
+}

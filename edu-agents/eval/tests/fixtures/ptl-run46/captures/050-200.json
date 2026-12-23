@@ -1,0 +1,106 @@
+{
+ "path": "/v1/chat/completions",
+ "status": 200,
+ "seconds": 21.7,
+ "stage": "edu_agents",
+ "request": {
+  "max_completion_tokens": 900,
+  "stream": false,
+  "temperature": 0.2,
+  "enable_thinking": false,
+  "tool_choice": "required",
+  "parallel_tool_calls": true,
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "session_get_segments"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "session_get_summary"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "session_search_transcript"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "finish_plan"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "abstain"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ask_teacher"
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "system",
+    "content": "placeholder"
+   },
+   {
+    "role": "user",
+    "content": "placeholder"
+   },
+   {
+    "role": "assistant",
+    "content": "placeholder"
+   },
+   {
+    "role": "tool",
+    "content": "placeholder"
+   },
+   {
+    "role": "user",
+    "content": "placeholder"
+   }
+  ]
+ },
+ "response": {
+  "id": "b8cadf6a-e802-43ae-8824-498d7cbf0b38",
+  "object": "chat.completion",
+  "created": 1797995083,
+  "model": "Qwen/Qwen3-VL-8B-Instruct",
+  "system_fingerprint": null,
+  "choices": [
+   {
+    "index": 0,
+    "message": {
+     "role": "assistant",
+     "content": null,
+     "tool_calls": [
+      {
+       "id": "call_0ba5d874814143f28b8335af",
+       "type": "function",
+       "function": {
+        "name": "finish_plan",
+        "arguments": "{\"slots\": [{\"id\": \"q01\", \"type\": \"single_choice\", \"difficulty\": \"basic\", \"source\": \"generate\", \"evidence\": [\"s0005\", \"s0006\", \"s0007\", \"s0008\"], \"intent\": \"placeholder\"}, {\"id\": \"q02\", \"type\": \"short_answer\", \"difficulty\": \"basic\", \"source\": \"generate\", \"evidence\": [\"s0014\", \"s0015\", \"s0016\"], \"intent\": \"placeholder\"}, {\"id\": \"q03\", \"type\": \"single_choice\", \"difficulty\": \"medium\", \"source\": \"generate\", \"evidence\": [\"s0118\", \"s0121\", \"s0122\", \"s0123\"], \"intent\": \"placeholder\"}, {\"id\": \"q04\", \"type\": \"short_answer\", \"difficulty\": \"medium\", \"source\": \"generate\", \"evidence\": [\"s0115\", \"s0116\", \"s0117\"], \"intent\": \"placeholder\"}], \"notes\": \"placeholder\"}"
+       }
+      }
+     ]
+    },
+    "finish_reason": "tool_calls"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 5248,
+   "completion_tokens": 314,
+   "total_tokens": 5562
+  }
+ }
+}

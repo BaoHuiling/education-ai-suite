@@ -1,0 +1,1033 @@
+{
+ "events": [
+  {
+   "seq": 1,
+   "type": "mission.status",
+   "data": {
+    "status": "queued",
+    "phase": null
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 2,
+   "type": "mission.status",
+   "data": {
+    "status": "running",
+    "phase": null
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 3,
+   "type": "phase.started",
+   "data": {
+    "phase": "admit"
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 4,
+   "type": "phase.finished",
+   "data": {
+    "phase": "admit",
+    "summary": "1 inputs"
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 5,
+   "type": "phase.started",
+   "data": {
+    "phase": "intake"
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 6,
+   "type": "phase.finished",
+   "data": {
+    "phase": "intake",
+    "summary": ""
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 7,
+   "type": "phase.started",
+   "data": {
+    "phase": "ensure"
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 8,
+   "type": "phase.finished",
+   "data": {
+    "phase": "ensure",
+    "summary": ""
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 9,
+   "type": "phase.started",
+   "data": {
+    "phase": "planner"
+   },
+   "ts": "2026-12-23T03:04:15Z"
+  },
+  {
+   "seq": 10,
+   "type": "llm.call",
+   "data": {
+    "role": "planner",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 2013,
+     "completion_tokens": 84
+    },
+    "latency_ms": 6061,
+    "finish_reason": "tool_calls",
+    "node": "planner"
+   },
+   "ts": "2026-12-23T03:04:21Z"
+  },
+  {
+   "seq": 11,
+   "type": "phase.finished",
+   "data": {
+    "phase": "planner",
+    "summary": "session_get_segments"
+   },
+   "ts": "2026-12-23T03:04:21Z"
+  },
+  {
+   "seq": 12,
+   "type": "phase.started",
+   "data": {
+    "phase": "tools"
+   },
+   "ts": "2026-12-23T03:04:21Z"
+  },
+  {
+   "seq": 13,
+   "type": "tool.called",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_32ad492986e44eabbb464600",
+    "args_digest": "62a5ed12b81970417439bd11b7e8d357",
+    "display": "topics t1 … t15 (15)"
+   },
+   "ts": "2026-12-23T03:04:21Z"
+  },
+  {
+   "seq": 14,
+   "type": "tool.result",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_32ad492986e44eabbb464600",
+    "ok": true,
+    "summary": "98 segments",
+    "refs": [
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0003",
+       "start_s": 8.0,
+       "end_s": 14.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0004",
+       "start_s": 15.0,
+       "end_s": 17.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0005",
+       "start_s": 18.0,
+       "end_s": 20.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0006",
+       "start_s": 21.0,
+       "end_s": 22.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0007",
+       "start_s": 23.0,
+       "end_s": 23.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0008",
+       "start_s": 24.0,
+       "end_s": 26.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0011",
+       "start_s": 30.0,
+       "end_s": 33.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0012",
+       "start_s": 33.0,
+       "end_s": 35.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0013",
+       "start_s": 38.0,
+       "end_s": 41.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0014",
+       "start_s": 43.0,
+       "end_s": 47.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0015",
+       "start_s": 47.0,
+       "end_s": 51.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0016",
+       "start_s": 51.0,
+       "end_s": 53.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0017",
+       "start_s": 53.0,
+       "end_s": 54.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0018",
+       "start_s": 54.0,
+       "end_s": 55.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0019",
+       "start_s": 56.0,
+       "end_s": 57.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0020",
+       "start_s": 57.0,
+       "end_s": 59.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0021",
+       "start_s": 59.0,
+       "end_s": 59.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0022",
+       "start_s": 60.0,
+       "end_s": 62.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0023",
+       "start_s": 62.0,
+       "end_s": 63.0
+      }
+     },
+     {
+      "material_id": "mat_01MADXBF206RD1FR2Y4686S16N",
+      "version": 1,
+      "sha256": "sha256:e941adf30553f544d73051275e715642e495dc533505bad753eedd1735610759",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0027",
+       "start_s": 67.0,
+       "end_s": 71.0
+      }
+     }
+    ],
+    "error": null
+   },
+   "ts": "2026-12-23T03:04:21Z"
+  },
+  {
+   "seq": 15,
+   "type": "phase.finished",
+   "data": {
+    "phase": "tools",
+    "summary": ""
+   },
+   "ts": "2026-12-23T03:04:21Z"
+  },
+  {
+   "seq": 16,
+   "type": "phase.started",
+   "data": {
+    "phase": "planner"
+   },
+   "ts": "2026-12-23T03:04:21Z"
+  },
+  {
+   "seq": 17,
+   "type": "llm.call",
+   "data": {
+    "role": "planner",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 5248,
+     "completion_tokens": 314
+    },
+    "latency_ms": 21750,
+    "finish_reason": "tool_calls",
+    "node": "planner"
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 18,
+   "type": "phase.finished",
+   "data": {
+    "phase": "planner",
+    "summary": "plan proposed",
+    "details": [
+     "q01: single_choice, basic, t1 00:18",
+     "q02: short_answer, basic, t2 00:43",
+     "q03: single_choice, medium, t15 04:20",
+     "q04: short_answer, medium, t15 04:15"
+    ]
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 19,
+   "type": "phase.started",
+   "data": {
+    "phase": "check_plan"
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 20,
+   "type": "phase.finished",
+   "data": {
+    "phase": "check_plan",
+    "summary": "plan accepted"
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 21,
+   "type": "phase.started",
+   "data": {
+    "phase": "dispatch"
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 22,
+   "type": "phase.finished",
+   "data": {
+    "phase": "dispatch",
+    "summary": "2 work items (plan)",
+    "details": [
+     "w1-q01-q02: q01, q02",
+     "w2-q03-q04: q03, q04"
+    ]
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 23,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 24,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 25,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_generate",
+    "call_id": "call_01MAGDQDCZVE0XPMWMQ6PSMX0B",
+    "args_digest": "ca32f7f9973ab22adc0a6264f47d3eba",
+    "display": "write q01, q02 from 7 segments"
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 26,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_generate",
+    "call_id": "call_01MAGDQDCZSXDGQJPQD88QBP53",
+    "args_digest": "e181c5cf854f6e8ab4330acc1b9bcff9",
+    "display": "write q03, q04 from 7 segments"
+   },
+   "ts": "2026-12-23T03:04:43Z"
+  },
+  {
+   "seq": 27,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 814,
+     "completion_tokens": 299
+    },
+    "latency_ms": 16359,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-23T03:04:59Z"
+  },
+  {
+   "seq": 28,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_generate",
+    "call_id": "call_01MAGDQDCZVE0XPMWMQ6PSMX0B",
+    "ok": true,
+    "summary": "2 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-23T03:04:59Z"
+  },
+  {
+   "seq": 29,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-23T03:04:59Z"
+  },
+  {
+   "seq": 30,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 1022,
+     "completion_tokens": 367
+    },
+    "latency_ms": 20109,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 31,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_generate",
+    "call_id": "call_01MAGDQDCZSXDGQJPQD88QBP53",
+    "ok": true,
+    "summary": "2 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 32,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 33,
+   "type": "phase.started",
+   "data": {
+    "phase": "collect"
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 34,
+   "type": "phase.finished",
+   "data": {
+    "phase": "collect",
+    "summary": "4 targets"
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 35,
+   "type": "phase.started",
+   "data": {
+    "phase": "validate"
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 36,
+   "type": "tool.called",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MAGDRH34XDAECEHME6F83XEP",
+    "args_digest": "8139d7a83a90e9c16d0a7e6ff3c0d4aa",
+    "display": "check 4 questions"
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 37,
+   "type": "tool.result",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MAGDRH34XDAECEHME6F83XEP",
+    "ok": true,
+    "summary": "1 item problems, 0 general",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 38,
+   "type": "phase.finished",
+   "data": {
+    "phase": "validate",
+    "summary": "1 items with problems",
+    "details": [
+     "q01: mentions evidence ids s0005; students never see them",
+     "rewrite q01"
+    ]
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 39,
+   "type": "phase.started",
+   "data": {
+    "phase": "dispatch"
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 40,
+   "type": "phase.finished",
+   "data": {
+    "phase": "dispatch",
+    "summary": "1 work items (rewrite)",
+    "details": [
+     "w1-q01: q01",
+     "q01: mentions evidence ids s0005; students never see them"
+    ]
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 41,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 42,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MAGDRH3M8YSZZRVWMV3HBAVS",
+    "args_digest": "2b34e303dd8a1b60a17396a30fa5aabf",
+    "display": "rewrite q01 following feedback"
+   },
+   "ts": "2026-12-23T03:05:19Z"
+  },
+  {
+   "seq": 43,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 870,
+     "completion_tokens": 158
+    },
+    "latency_ms": 8750,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 44,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MAGDRH3M8YSZZRVWMV3HBAVS",
+    "ok": true,
+    "summary": "1 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 45,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 46,
+   "type": "phase.started",
+   "data": {
+    "phase": "collect"
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 47,
+   "type": "phase.finished",
+   "data": {
+    "phase": "collect",
+    "summary": "4 targets"
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 48,
+   "type": "phase.started",
+   "data": {
+    "phase": "validate"
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 49,
+   "type": "tool.called",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MAGDRSP1Z03TMKSRTWVYTQP5",
+    "args_digest": "8139d7a83a90e9c16d0a7e6ff3c0d4aa",
+    "display": "check 4 questions"
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 50,
+   "type": "tool.result",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MAGDRSP1Z03TMKSRTWVYTQP5",
+    "ok": true,
+    "summary": "1 item problems, 0 general (repeat)",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 51,
+   "type": "phase.finished",
+   "data": {
+    "phase": "validate",
+    "summary": "1 items with problems",
+    "details": [
+     "q01: mentions evidence ids s0005; students never see them",
+     "rewrite q01"
+    ]
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 52,
+   "type": "phase.started",
+   "data": {
+    "phase": "dispatch"
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 53,
+   "type": "phase.finished",
+   "data": {
+    "phase": "dispatch",
+    "summary": "1 work items (rewrite)",
+    "details": [
+     "w1-q01: q01",
+     "q01: mentions evidence ids s0005; students never see them"
+    ]
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 54,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 55,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MAGDRSPJ01RDD5HJJK742Q3T",
+    "args_digest": "2b34e303dd8a1b60a17396a30fa5aabf",
+    "display": "rewrite q01 following feedback"
+   },
+   "ts": "2026-12-23T03:05:28Z"
+  },
+  {
+   "seq": 56,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 870,
+     "completion_tokens": 158
+    },
+    "latency_ms": 8640,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 57,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MAGDRSPJ01RDD5HJJK742Q3T",
+    "ok": true,
+    "summary": "1 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 58,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 59,
+   "type": "phase.started",
+   "data": {
+    "phase": "collect"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 60,
+   "type": "phase.finished",
+   "data": {
+    "phase": "collect",
+    "summary": "4 targets"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 61,
+   "type": "phase.started",
+   "data": {
+    "phase": "validate"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 62,
+   "type": "tool.called",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MAGDS25TZEMN41J2F26NXPYK",
+    "args_digest": "8139d7a83a90e9c16d0a7e6ff3c0d4aa",
+    "display": "check 4 questions"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 63,
+   "type": "tool.result",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MAGDS25TZEMN41J2F26NXPYK",
+    "ok": true,
+    "summary": "1 item problems, 0 general (repeat)",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 64,
+   "type": "phase.finished",
+   "data": {
+    "phase": "validate",
+    "summary": "1 items with problems",
+    "details": [
+     "q01: mentions evidence ids s0005; students never see them",
+     "no rewrite left: kept as warnings for the teacher"
+    ]
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 65,
+   "type": "phase.started",
+   "data": {
+    "phase": "save_draft"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 66,
+   "type": "artifact.version",
+   "data": {
+    "artifact_id": "art_01MAGDS25TRA350JQ6B6FCXZ7S",
+    "version": 1,
+    "sha256": "sha256:d35696f7180ea6b303c5f6dc8934009f74dabb3ccfda9f491105c00a59785989",
+    "by": "agent"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 67,
+   "type": "phase.finished",
+   "data": {
+    "phase": "save_draft",
+    "summary": "version 1"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 68,
+   "type": "mission.status",
+   "data": {
+    "status": "waiting",
+    "phase": "output_review"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  },
+  {
+   "seq": 69,
+   "type": "interrupt.opened",
+   "data": {
+    "interrupt": {
+     "id": "itr_01MAGDS26FFHR9AJJ644J7RZD6",
+     "kind": "output_review",
+     "prompt": {
+      "zh-CN": "placeholder",
+      "en-US": "Review the draft"
+     },
+     "artifact": {
+      "artifact_id": "art_01MAGDS25TRA350JQ6B6FCXZ7S",
+      "version": 1,
+      "sha256": "sha256:d35696f7180ea6b303c5f6dc8934009f74dabb3ccfda9f491105c00a59785989"
+     },
+     "targets": [
+      "q01",
+      "q02",
+      "q03",
+      "q04"
+     ],
+     "warnings": [
+      "q01: mentions evidence ids s0005; students never see them"
+     ],
+     "edit_problems": [],
+     "actions": [
+      "approve",
+      "edit",
+      "revise",
+      "regenerate",
+      "redirect",
+      "reject"
+     ],
+     "round": 0,
+     "rounds_note": null,
+     "payload_schema": {
+      "edit": {
+       "type": "object",
+       "properties": {
+        "content": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "content"
+       ],
+       "additionalProperties": false
+      },
+      "revise": {
+       "type": "object",
+       "properties": {
+        "targets": {
+         "type": "array",
+         "items": {
+          "enum": [
+           "q01",
+           "q02",
+           "q03",
+           "q04"
+          ]
+         },
+         "minItems": 1,
+         "uniqueItems": true
+        },
+        "feedback": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "targets"
+       ],
+       "additionalProperties": false
+      },
+      "redirect": {
+       "type": "object",
+       "properties": {
+        "comment": {
+         "type": "string",
+         "minLength": 1
+        }
+       },
+       "required": [
+        "comment"
+       ]
+      }
+     }
+    },
+    "phase": "output_review"
+   },
+   "ts": "2026-12-23T03:05:37Z"
+  }
+ ]
+}
