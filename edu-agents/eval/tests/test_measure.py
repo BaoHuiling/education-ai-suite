@@ -135,7 +135,8 @@ def test_a_mission_without_a_draft(tmp_path: Path) -> None:
     write_json(mdir / "events.json", {"events": [ev(1, "mission.status", status="queued"),
                                                  ev(41, "mission.status", status="failed")]})
     x = M.measure(mdir)
-    assert x["draft"] is False and x["wall_s"] == 40.0 and x["warnings"] == [] and x["class_span"] is None
+    assert x["draft"] is False and x["wall_s"] is None and x["ended_s"] == 40.0
+    assert x["warnings"] == [] and x["class_span"] is None
     assert x["done_criterion"] == {"applies": True, "limit_s": 600, "met": False}
 
 

@@ -114,6 +114,11 @@ def test_run_case_cancels_a_mission_that_asks_the_teacher(tmp_path: Path, monkey
     assert not any(c[1].endswith("/resume") for c in api.calls)
 
 
+def test_results_inside_the_repository_are_refused() -> None:
+    with pytest.raises(SystemExit, match="inside the repository"):
+        run.main(["--platform", "windows", "--out", str(EVAL / "runs" / "x"), "--no-capture"])
+
+
 def test_dataset_manifest_and_writing_a_session_id(tmp_path: Path) -> None:
     cases = common.load_dataset()
     assert [c["id"] for c in cases] == ["yingzi", "jingjixue", "chemistry"]
@@ -188,7 +193,8 @@ def test_source_info(tmp_path: Path) -> None:
     assert common.source_info(copy) == {"dir": str(copy), "kind": "copy", "commit": "ee4130b", "dirty": None}
     assert common.source_info(tmp_path / "nope")["kind"] == "missing"
     here = common.source_info(EVAL.parent, ignore=("eval",))
-    assert here["kind"] == "git" and len(here["commit"]) == 40 and isinstance(here["dirty"], bool)
+    if here["kind"] == "git":                # not on a git archive copy (the PTL procedure)
+        assert len(here["commit"]) == 40 and isinstance(here["dirty"], bool)
 
 
 def test_a_call_in_flight_stays_with_the_mission_it_started_in(tmp_path: Path) -> None:
