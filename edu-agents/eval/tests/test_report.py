@@ -74,6 +74,8 @@ def test_audit_agreement(run46: Path) -> None:
     assert "agrees with 8 of 8 verdicts (100%)" in P.report(root)
     (root / "audit.yaml").write_text("sample: 0123456789ab\ndisagree: []\n", encoding="utf-8")
     assert "Audit: **not counted**: audit.yaml is for sample 0123456789ab" in P.report(root)
+    (root / "audit.yaml").write_text("sample: 012345670123\ndisagree: []\n", encoding="utf-8")
+    assert "`sample:` must be the quoted id the report prints" in P.report(root)
     (root / "audit.yaml").write_text("sample: [\n", encoding="utf-8")
     assert "Audit: **not counted**: audit.yaml is not valid YAML" in P.report(root)
     for bad in ("- a list\n", f"sample: {sid}\ndisagree: jingjixue/q01\n"):
@@ -84,7 +86,7 @@ def test_audit_agreement(run46: Path) -> None:
 def test_an_audit_does_not_carry_over_to_new_verdicts(run46: Path) -> None:
     root = make_results(run46)
     sid = R.audit_id(json.loads((root / "results.json").read_text(encoding="utf-8")))
-    (root / "audit.yaml").write_text(f"sample: {sid}\ndisagree: []\n", encoding="utf-8")
+    (root / "audit.yaml").write_text(f'sample: "{sid}"\ndisagree: []\n', encoding="utf-8")
     flipped = {**VERDICTS, "answerable": {"pass": False, "why": "not in the cited segments"}}
     R.review(root, lambda p: (json.dumps(flipped), "claude-x"), again=True)
     results = json.loads((root / "results.json").read_text(encoding="utf-8"))

@@ -156,7 +156,10 @@ def agreement(audit: dict[str, Any], current: str | None, path: Path) -> list[st
         return [f"Audit: **not counted**: audit.yaml is not valid YAML ({str(exc).splitlines()[0]})."]
     if not isinstance(data, dict) or not isinstance(data.get("disagree") or [], list):
         return ["Audit: **not counted**: audit.yaml needs `sample:` and a `disagree:` list."]
-    if str(data.get("sample")) != current:
+    if not isinstance(data.get("sample"), str):
+        return [f"Audit: **not counted**: `sample:` must be the quoted id the report prints, as in "
+                f"`sample: \"{current}\"` (YAML read `{data.get('sample')}`)."]
+    if data["sample"] != current:
         return [f"Audit: **not counted**: audit.yaml is for sample {data.get('sample')}, the sample and verdicts now "
                 f"are {current} (the questions were rated again or drawn anew)."]
     sample = set(audit["sample"])

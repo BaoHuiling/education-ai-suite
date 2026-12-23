@@ -153,6 +153,8 @@ def review(results_dir: Path, runner: Runner, *, seed: int | None = None, again:
     current = prompt_hash()
     for m in results["missions"]:
         qs = m.get("questions") or []
+        if not qs:
+            continue
         segs = {s["seg_id"]: s for s in read_json(results_dir / m["dir"] / "segments.json", [])}
         for i, q in enumerate(qs):
             if is_rated(q, current) and not again:
@@ -164,12 +166,13 @@ def review(results_dir: Path, runner: Runner, *, seed: int | None = None, again:
             write_json(results_dir / "results.json", results)
     keys = [(f"{m['case']}/{q['slot_id']}", q) for m in results["missions"] for q in m.get("questions") or []]
     unrated = [k for k, q in keys if not is_rated(q, current)]
-    results["review"] = {"prompt_sha256": current, "unrated": unrated,
+    kept = [seed, (results.pop("audit", None) or {}).get("seed"), (results.get("review") or {}).get("audit_seed")]
+    s = next((x for x in kept if x is not None), None)
+    s = s if s is not None else random.SystemRandom().randrange(2**31)
+    # The seed outlives a pass that leaves questions unrated, so the sample comes back the same.
+    results["review"] = {"prompt_sha256": current, "unrated": unrated, "audit_seed": s,
                          "models": sorted({q["rating"]["model"] for k, q in keys if is_rated(q, current)})}
-    old = results.pop("audit", None) or {}
     if keys and not unrated:
-        s = seed if seed is not None else old.get("seed")
-        s = s if s is not None else random.SystemRandom().randrange(2**31)
         results["audit"] = {"seed": s, "sample": audit_sample([k for k, _ in keys], s), "prompt_sha256": current}
     write_json(results_dir / "results.json", results)
     return results

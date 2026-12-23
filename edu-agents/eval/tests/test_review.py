@@ -81,7 +81,8 @@ def test_review_rates_every_question_and_draws_the_sample(run46: Path) -> None:
     qs = [q for m in out["missions"] for q in m["questions"]]
     assert all(q["rating"]["verdicts"]["type_difficulty"]["pass"] is False for q in qs)
     assert all(q["rating"]["prompt_sha256"] == R.prompt_hash() for q in qs)
-    assert out["review"] == {"prompt_sha256": R.prompt_hash(), "unrated": [], "models": ["claude-test"]}
+    assert out["review"] == {"prompt_sha256": R.prompt_hash(), "unrated": [], "audit_seed": 7,
+                             "models": ["claude-test"]}
     assert out["audit"]["seed"] == 7 and len(out["audit"]["sample"]) == 2       # 10 % of 12, at least 2
     assert out["audit"]["sample"] == R.audit_sample([f"case{i}/q0{j}" for i in range(3) for j in range(1, 5)], 7)
     assert read_json(root / "results.json")["audit"] == out["audit"]
@@ -123,6 +124,24 @@ def test_a_failed_reviewer_run_leaves_the_question_unrated(run46: Path, exc: Exc
     out = read_json(root / "results.json")
     assert len(calls) == 4 and out["review"]["unrated"] == ["case0/q02"]
     assert out["missions"][0]["questions"][1]["rating"]["error"].startswith("reviewer run failed")
+    assert R.main([str(root)], runner=lambda p: (json.dumps(GOOD), "m")) == 0
+
+
+def test_the_sample_survives_a_pass_with_unrated_questions(run46: Path) -> None:
+    root = results_from(run46, copies=3)
+    before = R.review(root, lambda p: (json.dumps(GOOD), "m"))
+    answers = iter([json.dumps(GOOD)] * 11 + ["broken"] * 2)
+    held = R.review(root, lambda p: (next(answers), "m"), again=True)
+    assert "audit" not in held and held["review"]["audit_seed"] == before["audit"]["seed"]
+    after = R.review(root, lambda p: (json.dumps(GOOD), "m"))
+    assert after["audit"] == before["audit"] and R.audit_id(after) == R.audit_id(before)
+
+
+def test_a_mission_without_questions_is_skipped(run46: Path) -> None:
+    root = results_from(run46)
+    results = read_json(root / "results.json")
+    results["missions"].append({"case": "failed", "status": "harness_error"})
+    write_json(root / "results.json", results)
     assert R.main([str(root)], runner=lambda p: (json.dumps(GOOD), "m")) == 0
 
 
