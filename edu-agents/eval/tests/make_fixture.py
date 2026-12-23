@@ -24,6 +24,7 @@ KEEP_LOGS = re.compile(r"^(planner fallback: \S+|planner: control tool .*|plan i
 QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"(\s*:)?')
 TOKEN = re.compile(r"[A-Za-z0-9_.,\-]{1,16}")
 MARKERS = ("EVIDENCE:", "SPEC:", "ITEMS:")
+SLOT = re.compile(r"^q\d+: ")
 
 
 def scrub(value: Any, key: str = "") -> Any:
@@ -35,7 +36,10 @@ def scrub(value: Any, key: str = "") -> Any:
         return value
     if key in CONTENT_KEYS or key == "answer" and not TOKEN.fullmatch(value):
         return f"{key} placeholder" if value else value
-    return "placeholder" if CJK.search(value) else value
+    if CJK.search(value):
+        slot = SLOT.match(value)
+        return (slot.group(0) if slot else "") + "placeholder"
+    return value
 
 
 def scrub_json_text(text: str) -> str:

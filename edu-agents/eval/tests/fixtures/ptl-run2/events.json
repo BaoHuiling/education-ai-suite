@@ -1,0 +1,1954 @@
+{
+ "events": [
+  {
+   "seq": 1,
+   "type": "mission.status",
+   "data": {
+    "status": "queued",
+    "phase": null
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 2,
+   "type": "mission.status",
+   "data": {
+    "status": "running",
+    "phase": null
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 3,
+   "type": "phase.started",
+   "data": {
+    "phase": "admit"
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 4,
+   "type": "phase.finished",
+   "data": {
+    "phase": "admit",
+    "summary": "1 inputs"
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 5,
+   "type": "phase.started",
+   "data": {
+    "phase": "intake"
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 6,
+   "type": "phase.finished",
+   "data": {
+    "phase": "intake",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 7,
+   "type": "phase.started",
+   "data": {
+    "phase": "ensure"
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 8,
+   "type": "phase.finished",
+   "data": {
+    "phase": "ensure",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 9,
+   "type": "phase.started",
+   "data": {
+    "phase": "planner"
+   },
+   "ts": "2026-12-22T03:42:55Z"
+  },
+  {
+   "seq": 10,
+   "type": "llm.call",
+   "data": {
+    "role": "planner",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 2051,
+     "completion_tokens": 15
+    },
+    "latency_ms": 2280,
+    "finish_reason": "tool_calls",
+    "node": "planner"
+   },
+   "ts": "2026-12-22T03:42:57Z"
+  },
+  {
+   "seq": 11,
+   "type": "phase.finished",
+   "data": {
+    "phase": "planner",
+    "summary": "session_get_topics"
+   },
+   "ts": "2026-12-22T03:42:57Z"
+  },
+  {
+   "seq": 12,
+   "type": "phase.started",
+   "data": {
+    "phase": "tools"
+   },
+   "ts": "2026-12-22T03:42:57Z"
+  },
+  {
+   "seq": 13,
+   "type": "tool.called",
+   "data": {
+    "tool": "session_get_topics",
+    "call_id": "call_3ef97aa7ae3647f3be815745",
+    "args_digest": "4a985f6b1bc795a780f009f7a7d816e3",
+    "display": "all topics"
+   },
+   "ts": "2026-12-22T03:42:57Z"
+  },
+  {
+   "seq": 14,
+   "type": "tool.result",
+   "data": {
+    "tool": "session_get_topics",
+    "call_id": "call_3ef97aa7ae3647f3be815745",
+    "ok": true,
+    "summary": "15 topics",
+    "refs": [
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0003",
+       "start_s": 8.0,
+       "end_s": 14.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0033",
+       "start_s": 80.0,
+       "end_s": 83.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0016",
+       "start_s": 51.0,
+       "end_s": 53.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0029",
+       "start_s": 74.0,
+       "end_s": 75.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0034",
+       "start_s": 84.0,
+       "end_s": 85.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0046",
+       "start_s": 109.0,
+       "end_s": 111.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0061",
+       "start_s": 135.0,
+       "end_s": 140.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0050",
+       "start_s": 116.0,
+       "end_s": 116.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0068",
+       "start_s": 150.0,
+       "end_s": 154.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0076",
+       "start_s": 175.0,
+       "end_s": 179.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0200",
+       "start_s": 461.0,
+       "end_s": 464.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0109",
+       "start_s": 240.0,
+       "end_s": 243.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0257",
+       "start_s": 632.0,
+       "end_s": 634.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0205",
+       "start_s": 475.0,
+       "end_s": 478.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0264",
+       "start_s": 646.0,
+       "end_s": 650.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0298",
+       "start_s": 749.0,
+       "end_s": 749.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0322",
+       "start_s": 803.0,
+       "end_s": 804.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0341",
+       "start_s": 871.0,
+       "end_s": 873.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0345",
+       "start_s": 887.0,
+       "end_s": 888.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0408",
+       "start_s": 1029.0,
+       "end_s": 1030.0
+      }
+     }
+    ],
+    "error": null
+   },
+   "ts": "2026-12-22T03:42:57Z"
+  },
+  {
+   "seq": 15,
+   "type": "phase.finished",
+   "data": {
+    "phase": "tools",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:42:57Z"
+  },
+  {
+   "seq": 16,
+   "type": "phase.started",
+   "data": {
+    "phase": "planner"
+   },
+   "ts": "2026-12-22T03:42:57Z"
+  },
+  {
+   "seq": 17,
+   "type": "llm.call",
+   "data": {
+    "role": "planner",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {},
+    "latency_ms": 4890,
+    "finish_reason": "error",
+    "node": "planner"
+   },
+   "ts": "2026-12-22T03:43:02Z"
+  },
+  {
+   "seq": 18,
+   "type": "phase.finished",
+   "data": {
+    "phase": "planner",
+    "summary": "invalid output",
+    "details": [
+     "the reply was not a valid tool call (model produced invalid arguments: arguments.topic_ids: matches none of anyOf)"
+    ]
+   },
+   "ts": "2026-12-22T03:43:02Z"
+  },
+  {
+   "seq": 19,
+   "type": "phase.started",
+   "data": {
+    "phase": "planner"
+   },
+   "ts": "2026-12-22T03:43:02Z"
+  },
+  {
+   "seq": 20,
+   "type": "llm.call",
+   "data": {
+    "role": "planner",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {},
+    "latency_ms": 3969,
+    "finish_reason": "error",
+    "node": "planner"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 21,
+   "type": "phase.finished",
+   "data": {
+    "phase": "planner",
+    "summary": "invalid output",
+    "details": [
+     "the reply was not a valid tool call (model produced invalid arguments: arguments.topic_ids: matches none of anyOf)"
+    ]
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 22,
+   "type": "phase.started",
+   "data": {
+    "phase": "planner"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 23,
+   "type": "log",
+   "data": {
+    "level": "info",
+    "message": "planner fallback: planner_invalid_output"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 24,
+   "type": "phase.finished",
+   "data": {
+    "phase": "planner",
+    "summary": "fallback (planner_invalid_output)",
+    "details": [
+     "the planner's replies were not valid tool calls; the fixed-step plan takes over"
+    ]
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 25,
+   "type": "phase.started",
+   "data": {
+    "phase": "scripted_plan"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 26,
+   "type": "tool.called",
+   "data": {
+    "tool": "session_get_topics",
+    "call_id": "call_01MADXGZS2W4AA2TYZ2SKG58K0",
+    "args_digest": "4a985f6b1bc795a780f009f7a7d816e3",
+    "display": "all topics"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 27,
+   "type": "tool.result",
+   "data": {
+    "tool": "session_get_topics",
+    "call_id": "call_01MADXGZS2W4AA2TYZ2SKG58K0",
+    "ok": true,
+    "summary": "15 topics (repeat)",
+    "refs": [
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0003",
+       "start_s": 8.0,
+       "end_s": 14.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0033",
+       "start_s": 80.0,
+       "end_s": 83.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0016",
+       "start_s": 51.0,
+       "end_s": 53.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0029",
+       "start_s": 74.0,
+       "end_s": 75.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0034",
+       "start_s": 84.0,
+       "end_s": 85.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0046",
+       "start_s": 109.0,
+       "end_s": 111.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0061",
+       "start_s": 135.0,
+       "end_s": 140.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0050",
+       "start_s": 116.0,
+       "end_s": 116.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0068",
+       "start_s": 150.0,
+       "end_s": 154.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0076",
+       "start_s": 175.0,
+       "end_s": 179.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0200",
+       "start_s": 461.0,
+       "end_s": 464.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0109",
+       "start_s": 240.0,
+       "end_s": 243.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0257",
+       "start_s": 632.0,
+       "end_s": 634.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0205",
+       "start_s": 475.0,
+       "end_s": 478.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0264",
+       "start_s": 646.0,
+       "end_s": 650.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0298",
+       "start_s": 749.0,
+       "end_s": 749.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0322",
+       "start_s": 803.0,
+       "end_s": 804.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0341",
+       "start_s": 871.0,
+       "end_s": 873.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0345",
+       "start_s": 887.0,
+       "end_s": 888.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0408",
+       "start_s": 1029.0,
+       "end_s": 1030.0
+      }
+     }
+    ],
+    "error": null
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 28,
+   "type": "tool.called",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_01MADXGZSA9MDJ3DA16M1YNSDK",
+    "args_digest": "0fc3e2824544afdc330a7f6f58db20fa",
+    "display": "segments s0109 … s0114 (6)"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 29,
+   "type": "tool.result",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_01MADXGZSA9MDJ3DA16M1YNSDK",
+    "ok": true,
+    "summary": "6 segments",
+    "refs": [
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0109",
+       "start_s": 240.0,
+       "end_s": 243.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0110",
+       "start_s": 244.0,
+       "end_s": 247.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0111",
+       "start_s": 247.0,
+       "end_s": 249.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0112",
+       "start_s": 249.0,
+       "end_s": 250.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0113",
+       "start_s": 250.0,
+       "end_s": 250.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0114",
+       "start_s": 251.0,
+       "end_s": 254.0
+      }
+     }
+    ],
+    "error": null
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 30,
+   "type": "tool.called",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_01MADXGZSAZNA86HN7QZCWA8MR",
+    "args_digest": "f0aa65fb7ae4b7590652b496429e078c",
+    "display": "segments s0205 … s0210 (6)"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 31,
+   "type": "tool.result",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_01MADXGZSAZNA86HN7QZCWA8MR",
+    "ok": true,
+    "summary": "6 segments",
+    "refs": [
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0205",
+       "start_s": 475.0,
+       "end_s": 478.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0206",
+       "start_s": 480.0,
+       "end_s": 483.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0207",
+       "start_s": 483.0,
+       "end_s": 486.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0208",
+       "start_s": 486.0,
+       "end_s": 488.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0209",
+       "start_s": 489.0,
+       "end_s": 493.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0210",
+       "start_s": 496.0,
+       "end_s": 496.0
+      }
+     }
+    ],
+    "error": null
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 32,
+   "type": "tool.called",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_01MADXGZSGW9KH85Q9AWDJWZXR",
+    "args_digest": "cacc78d621b16018fb5f116dd87f59ba",
+    "display": "segments s0345 … s0350 (6)"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 33,
+   "type": "tool.result",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_01MADXGZSGW9KH85Q9AWDJWZXR",
+    "ok": true,
+    "summary": "6 segments",
+    "refs": [
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0345",
+       "start_s": 887.0,
+       "end_s": 888.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0346",
+       "start_s": 888.0,
+       "end_s": 890.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0347",
+       "start_s": 890.0,
+       "end_s": 891.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0348",
+       "start_s": 892.0,
+       "end_s": 894.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0349",
+       "start_s": 897.0,
+       "end_s": 898.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0350",
+       "start_s": 900.0,
+       "end_s": 906.0
+      }
+     }
+    ],
+    "error": null
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 34,
+   "type": "tool.called",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_01MADXGZSG7Y8AH2C6QT4AF6ZJ",
+    "args_digest": "a1526b6e3b15b30f856e84170641c4a4",
+    "display": "segments s0264 … s0269 (6)"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 35,
+   "type": "tool.result",
+   "data": {
+    "tool": "session_get_segments",
+    "call_id": "call_01MADXGZSG7Y8AH2C6QT4AF6ZJ",
+    "ok": true,
+    "summary": "6 segments",
+    "refs": [
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0264",
+       "start_s": 646.0,
+       "end_s": 650.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0265",
+       "start_s": 652.0,
+       "end_s": 655.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0266",
+       "start_s": 656.0,
+       "end_s": 657.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0267",
+       "start_s": 658.0,
+       "end_s": 659.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0268",
+       "start_s": 660.0,
+       "end_s": 661.0
+      }
+     },
+     {
+      "material_id": "mat_01MADX725SJ2GY49XXYQNBANCR",
+      "version": 1,
+      "sha256": "sha256:e8f34210d0c21c2ce8bb2ae0f238de8c0de260590b9e7088de9a6342d08f0371",
+      "locator": {
+       "kind": "segment",
+       "seg_id": "s0269",
+       "start_s": 662.0,
+       "end_s": 669.0
+      }
+     }
+    ],
+    "error": null
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 36,
+   "type": "phase.finished",
+   "data": {
+    "phase": "scripted_plan",
+    "summary": "scripted_fallback",
+    "details": [
+     "q1: single_choice, basic, t6 04:00",
+     "q2: short_answer, medium, t7 07:55",
+     "q3: single_choice, basic, t10 14:47",
+     "q4: short_answer, medium, t8 10:46"
+    ]
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 37,
+   "type": "phase.started",
+   "data": {
+    "phase": "check_plan"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 38,
+   "type": "phase.finished",
+   "data": {
+    "phase": "check_plan",
+    "summary": "plan accepted"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 39,
+   "type": "phase.started",
+   "data": {
+    "phase": "dispatch"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 40,
+   "type": "phase.finished",
+   "data": {
+    "phase": "dispatch",
+    "summary": "2 work items (plan)",
+    "details": [
+     "w1-q1-q2: q1, q2",
+     "w2-q3-q4: q3, q4"
+    ]
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 41,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 42,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 43,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_generate",
+    "call_id": "call_01MADXGZT5YSH3246EGNYCG2T0",
+    "args_digest": "f7268ee67a2c43217c4b47c397073b11",
+    "display": "write q1, q2 from 6 segments"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 44,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_generate",
+    "call_id": "call_01MADXGZT5SGYN29B50HAD3B4P",
+    "args_digest": "4453c6a9e367677188d19f513735b3ea",
+    "display": "write q3, q4 from 6 segments"
+   },
+   "ts": "2026-12-22T03:43:06Z"
+  },
+  {
+   "seq": 45,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 766,
+     "completion_tokens": 304
+    },
+    "latency_ms": 16454,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-22T03:43:23Z"
+  },
+  {
+   "seq": 46,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_generate",
+    "call_id": "call_01MADXGZT5YSH3246EGNYCG2T0",
+    "ok": true,
+    "summary": "2 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:43:23Z"
+  },
+  {
+   "seq": 47,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:43:23Z"
+  },
+  {
+   "seq": 48,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 751,
+     "completion_tokens": 292
+    },
+    "latency_ms": 15500,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 49,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_generate",
+    "call_id": "call_01MADXGZT5SGYN29B50HAD3B4P",
+    "ok": true,
+    "summary": "2 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 50,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 51,
+   "type": "phase.started",
+   "data": {
+    "phase": "collect"
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 52,
+   "type": "phase.finished",
+   "data": {
+    "phase": "collect",
+    "summary": "4 targets"
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 53,
+   "type": "phase.started",
+   "data": {
+    "phase": "validate"
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 54,
+   "type": "tool.called",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MADXHZ125KYXGK8BN5KYS3G7",
+    "args_digest": "713794329bd9674f7d4ea1862d07fffb",
+    "display": "check 4 questions"
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 55,
+   "type": "tool.result",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MADXHZ125KYXGK8BN5KYS3G7",
+    "ok": true,
+    "summary": "no problems",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 56,
+   "type": "phase.finished",
+   "data": {
+    "phase": "validate",
+    "summary": "clean"
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 57,
+   "type": "phase.started",
+   "data": {
+    "phase": "critic"
+   },
+   "ts": "2026-12-22T03:43:38Z"
+  },
+  {
+   "seq": 58,
+   "type": "llm.call",
+   "data": {
+    "role": "critic",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 561,
+     "completion_tokens": 280
+    },
+    "latency_ms": 14375,
+    "finish_reason": "stop",
+    "node": "critic"
+   },
+   "ts": "2026-12-22T03:43:52Z"
+  },
+  {
+   "seq": 59,
+   "type": "phase.finished",
+   "data": {
+    "phase": "critic",
+    "summary": "problems",
+    "details": [
+     "q1: a blind solve gave 'D', but the key is 'B'; not answerable from the cited class segments",
+     "q2: not answerable from the cited class segments",
+     "q3: not answerable from the cited class segments",
+     "q4: not answerable from the cited class segments",
+     "rewrite q1, q2, q3, q4"
+    ]
+   },
+   "ts": "2026-12-22T03:43:52Z"
+  },
+  {
+   "seq": 60,
+   "type": "phase.started",
+   "data": {
+    "phase": "dispatch"
+   },
+   "ts": "2026-12-22T03:43:52Z"
+  },
+  {
+   "seq": 61,
+   "type": "phase.finished",
+   "data": {
+    "phase": "dispatch",
+    "summary": "2 work items (rewrite)",
+    "details": [
+     "w1-q1-q2: q1, q2",
+     "w2-q3-q4: q3, q4",
+     "q1: a blind solve gave 'D', but the key is 'B'; not answerable from the cited class segments",
+     "q2: not answerable from the cited class segments",
+     "q3: not answerable from the cited class segments",
+     "q4: not answerable from the cited class segments"
+    ]
+   },
+   "ts": "2026-12-22T03:43:52Z"
+  },
+  {
+   "seq": 62,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-22T03:43:52Z"
+  },
+  {
+   "seq": 63,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-22T03:43:52Z"
+  },
+  {
+   "seq": 64,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MADXJD3PV6K7S18B0M9KTXYG",
+    "args_digest": "058d1bff933b38ccf8e40dc2d4643a53",
+    "display": "rewrite q3, q4 following feedback"
+   },
+   "ts": "2026-12-22T03:43:52Z"
+  },
+  {
+   "seq": 65,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MADXJD3PYN0X4F4151J4Q7Z2",
+    "args_digest": "117962a1e838b2d2a12b73a23bacb93d",
+    "display": "rewrite q1, q2 following feedback"
+   },
+   "ts": "2026-12-22T03:43:52Z"
+  },
+  {
+   "seq": 66,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 1064,
+     "completion_tokens": 296
+    },
+    "latency_ms": 16234,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-22T03:44:09Z"
+  },
+  {
+   "seq": 67,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MADXJD3PV6K7S18B0M9KTXYG",
+    "ok": true,
+    "summary": "2 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:44:09Z"
+  },
+  {
+   "seq": 68,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:44:09Z"
+  },
+  {
+   "seq": 69,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 1105,
+     "completion_tokens": 303
+    },
+    "latency_ms": 16890,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 70,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MADXJD3PYN0X4F4151J4Q7Z2",
+    "ok": true,
+    "summary": "2 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 71,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 72,
+   "type": "phase.started",
+   "data": {
+    "phase": "collect"
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 73,
+   "type": "phase.finished",
+   "data": {
+    "phase": "collect",
+    "summary": "4 targets"
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 74,
+   "type": "phase.started",
+   "data": {
+    "phase": "validate"
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 75,
+   "type": "tool.called",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MADXKDFAK97Z5Z3NV2AERCRB",
+    "args_digest": "9373e2910a36aef92a2b315225e62350",
+    "display": "check 4 questions"
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 76,
+   "type": "tool.result",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MADXKDFAK97Z5Z3NV2AERCRB",
+    "ok": true,
+    "summary": "no problems",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 77,
+   "type": "phase.finished",
+   "data": {
+    "phase": "validate",
+    "summary": "clean"
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 78,
+   "type": "phase.started",
+   "data": {
+    "phase": "critic"
+   },
+   "ts": "2026-12-22T03:44:26Z"
+  },
+  {
+   "seq": 79,
+   "type": "llm.call",
+   "data": {
+    "role": "critic",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 566,
+     "completion_tokens": 299
+    },
+    "latency_ms": 15109,
+    "finish_reason": "stop",
+    "node": "critic"
+   },
+   "ts": "2026-12-22T03:44:41Z"
+  },
+  {
+   "seq": 80,
+   "type": "phase.finished",
+   "data": {
+    "phase": "critic",
+    "summary": "problems",
+    "details": [
+     "q1: a blind solve gave 'D', but the key is 'B'; not answerable from the cited class segments",
+     "q2: not answerable from the cited class segments",
+     "q3: not answerable from the cited class segments",
+     "q4: not answerable from the cited class segments",
+     "rewrite q1, q2, q3, q4"
+    ]
+   },
+   "ts": "2026-12-22T03:44:41Z"
+  },
+  {
+   "seq": 81,
+   "type": "phase.started",
+   "data": {
+    "phase": "dispatch"
+   },
+   "ts": "2026-12-22T03:44:41Z"
+  },
+  {
+   "seq": 82,
+   "type": "phase.finished",
+   "data": {
+    "phase": "dispatch",
+    "summary": "2 work items (rewrite)",
+    "details": [
+     "w1-q1-q2: q1, q2",
+     "w2-q3-q4: q3, q4",
+     "q1: a blind solve gave 'D', but the key is 'B'; not answerable from the cited class segments",
+     "q2: not answerable from the cited class segments",
+     "q3: not answerable from the cited class segments",
+     "q4: not answerable from the cited class segments"
+    ]
+   },
+   "ts": "2026-12-22T03:44:41Z"
+  },
+  {
+   "seq": 83,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-22T03:44:41Z"
+  },
+  {
+   "seq": 84,
+   "type": "phase.started",
+   "data": {
+    "phase": "write"
+   },
+   "ts": "2026-12-22T03:44:41Z"
+  },
+  {
+   "seq": 85,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MADXKW89MVHV8ACCSNE8DV0M",
+    "args_digest": "117962a1e838b2d2a12b73a23bacb93d",
+    "display": "rewrite q1, q2 following feedback"
+   },
+   "ts": "2026-12-22T03:44:41Z"
+  },
+  {
+   "seq": 86,
+   "type": "tool.called",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MADXKW89NY3Q4P3NKS2E1EEF",
+    "args_digest": "3005c08019d372206a754b651725b760",
+    "display": "rewrite q3, q4 following feedback"
+   },
+   "ts": "2026-12-22T03:44:41Z"
+  },
+  {
+   "seq": 87,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 1069,
+     "completion_tokens": 310
+    },
+    "latency_ms": 17000,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-22T03:44:58Z"
+  },
+  {
+   "seq": 88,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MADXKW89NY3Q4P3NKS2E1EEF",
+    "ok": true,
+    "summary": "2 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:44:58Z"
+  },
+  {
+   "seq": 89,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:44:58Z"
+  },
+  {
+   "seq": 90,
+   "type": "llm.call",
+   "data": {
+    "role": "writer",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 1105,
+     "completion_tokens": 350
+    },
+    "latency_ms": 19125,
+    "finish_reason": "stop",
+    "node": "write"
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 91,
+   "type": "tool.result",
+   "data": {
+    "tool": "item_revise",
+    "call_id": "call_01MADXKW89MVHV8ACCSNE8DV0M",
+    "ok": true,
+    "summary": "2 items",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 92,
+   "type": "phase.finished",
+   "data": {
+    "phase": "write",
+    "summary": ""
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 93,
+   "type": "phase.started",
+   "data": {
+    "phase": "collect"
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 94,
+   "type": "phase.finished",
+   "data": {
+    "phase": "collect",
+    "summary": "4 targets"
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 95,
+   "type": "phase.started",
+   "data": {
+    "phase": "validate"
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 96,
+   "type": "tool.called",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MADXMZHEYJWVWQVCAPVRSJFG",
+    "args_digest": "93d30a869fcaab1db478b038b79a6974",
+    "display": "check 4 questions"
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 97,
+   "type": "tool.result",
+   "data": {
+    "tool": "assessment_validate",
+    "call_id": "call_01MADXMZHEYJWVWQVCAPVRSJFG",
+    "ok": true,
+    "summary": "no problems",
+    "refs": [],
+    "error": null
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 98,
+   "type": "phase.finished",
+   "data": {
+    "phase": "validate",
+    "summary": "clean"
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 99,
+   "type": "phase.started",
+   "data": {
+    "phase": "critic"
+   },
+   "ts": "2026-12-22T03:45:17Z"
+  },
+  {
+   "seq": 100,
+   "type": "llm.call",
+   "data": {
+    "role": "critic",
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "usage": {
+     "prompt_tokens": 566,
+     "completion_tokens": 304
+    },
+    "latency_ms": 15391,
+    "finish_reason": "stop",
+    "node": "critic"
+   },
+   "ts": "2026-12-22T03:45:32Z"
+  },
+  {
+   "seq": 101,
+   "type": "phase.finished",
+   "data": {
+    "phase": "critic",
+    "summary": "problems",
+    "details": [
+     "q1: a blind solve gave 'D', but the key is 'B'; not answerable from the cited class segments",
+     "q2: not answerable from the cited class segments",
+     "q3: not answerable from the cited class segments",
+     "q4: not answerable from the cited class segments",
+     "no rewrite left: kept as warnings for the teacher"
+    ]
+   },
+   "ts": "2026-12-22T03:45:32Z"
+  },
+  {
+   "seq": 102,
+   "type": "phase.started",
+   "data": {
+    "phase": "save_draft"
+   },
+   "ts": "2026-12-22T03:45:32Z"
+  },
+  {
+   "seq": 103,
+   "type": "artifact.version",
+   "data": {
+    "artifact_id": "art_01MADXNEKMCBM450YW1Y0XJRBM",
+    "version": 1,
+    "sha256": "sha256:32892dfa978daec4232dbf06bd9746d4bd277b094db0ffba980dd161950669f2",
+    "by": "agent"
+   },
+   "ts": "2026-12-22T03:45:32Z"
+  },
+  {
+   "seq": 104,
+   "type": "phase.finished",
+   "data": {
+    "phase": "save_draft",
+    "summary": "version 1"
+   },
+   "ts": "2026-12-22T03:45:32Z"
+  },
+  {
+   "seq": 105,
+   "type": "mission.status",
+   "data": {
+    "status": "waiting",
+    "phase": "output_review"
+   },
+   "ts": "2026-12-22T03:45:32Z"
+  },
+  {
+   "seq": 106,
+   "type": "interrupt.opened",
+   "data": {
+    "interrupt": {
+     "id": "itr_01MADXNEKX40YP1R3CGV4VGHMP",
+     "kind": "output_review",
+     "prompt": {
+      "zh-CN": "placeholder",
+      "en-US": "Review the draft"
+     },
+     "artifact": {
+      "artifact_id": "art_01MADXNEKMCBM450YW1Y0XJRBM",
+      "version": 1,
+      "sha256": "sha256:32892dfa978daec4232dbf06bd9746d4bd277b094db0ffba980dd161950669f2"
+     },
+     "targets": [
+      "q1",
+      "q2",
+      "q3",
+      "q4"
+     ],
+     "warnings": [
+      "q1: a blind solve gave 'D', but the key is 'B'; not answerable from the cited class segments",
+      "q2: not answerable from the cited class segments",
+      "q3: not answerable from the cited class segments",
+      "q4: not answerable from the cited class segments"
+     ],
+     "edit_problems": [],
+     "actions": [
+      "approve",
+      "edit",
+      "revise",
+      "regenerate",
+      "redirect",
+      "reject"
+     ],
+     "round": 0,
+     "rounds_note": null,
+     "payload_schema": {
+      "edit": {
+       "type": "object",
+       "properties": {
+        "content": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "content"
+       ],
+       "additionalProperties": false
+      },
+      "revise": {
+       "type": "object",
+       "properties": {
+        "targets": {
+         "type": "array",
+         "items": {
+          "enum": [
+           "q1",
+           "q2",
+           "q3",
+           "q4"
+          ]
+         },
+         "minItems": 1,
+         "uniqueItems": true
+        },
+        "feedback": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "targets"
+       ],
+       "additionalProperties": false
+      },
+      "redirect": {
+       "type": "object",
+       "properties": {
+        "comment": {
+         "type": "string",
+         "minLength": 1
+        }
+       },
+       "required": [
+        "comment"
+       ]
+      }
+     }
+    },
+    "phase": "output_review"
+   },
+   "ts": "2026-12-22T03:45:32Z"
+  }
+ ]
+}

@@ -50,7 +50,8 @@ edu-agents version, SC's health, the model, the platform, and whether edu-agents
 
    Each recording takes SC's transcript, summary, mind map and topic stages (`POST /api/v1/sessions/process`);
    the video's audio track is extracted with ffmpeg first, because SC takes audio files only.
-3. edu-agents with a new data folder per run (approved drafts of an earlier run would be found by `item_search`):
+3. edu-agents with a new data folder per run, so that runs stay apart (a mission's tools read only its own inputs,
+   so the drafts approved earlier in the same run do not reach the next mission):
 
    ```bash
    .venv/Scripts/python -m edu_agents --config eval/edu-agents.yaml --data-root <results folder>/ea-data
@@ -62,15 +63,20 @@ edu-agents version, SC's health, the model, the platform, and whether edu-agents
    .venv/Scripts/python eval/run.py --platform windows --out <results folder>
    ```
 
-   If port 8100 is taken, start edu-agents with `--port <port>` and give `run.py --api http://127.0.0.1:<port>`.
+   `run.py` starts the capture proxy first and then waits until edu-agents reports the homework agent available:
+   edu-agents' model calls, its startup check of SC's tool calling included, go through the proxy. If port 8100 is
+   taken, start edu-agents with `--port <port>` and give `run.py --api http://127.0.0.1:<port>`. With
+   `run.py --no-capture` there is no proxy: edu-agents then needs settings without the `llm` block of
+   `edu-agents.yaml`, and the JSON repairs are not counted.
 
 ## Run on the PTL box
 
 Same steps on the box, with the edu-agents and SC code copied there (`git archive`; write the commit into
-`edu-agents/.source-commit` so the results name it) and the recordings copied to a data root on the box. A process
-started with `Start-Process` dies when its SSH session ends: run SC, edu-agents, `process.py` and `run.py` each in the
-foreground of an `ssh` session that the dev box keeps open in the background; their output comes back over SSH. Copy
-the session ids `process.py` prints into `dataset.yaml` in the repository, and the results folder back.
+`edu-agents/.source-commit` and `smart-classroom/Windows/.source-commit` so the results name both) and the
+recordings copied to a data root on the box. A process started with `Start-Process` dies when its SSH session ends:
+run SC, edu-agents, `process.py` and `run.py` each in the foreground of an `ssh` session that the dev box keeps open
+in the background; their output comes back over SSH. Copy the session ids `process.py` prints into `dataset.yaml` in
+the repository, and the results folder back.
 
 ## Linux
 

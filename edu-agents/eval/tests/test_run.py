@@ -30,6 +30,7 @@ class FakeApi:
         self.calls: list[tuple[str, str, object]] = []
         self.polls = 0
         self.approved = False
+        self.cancelled = False
 
     def __call__(self, base: str, method: str, path: str, body: object = None, *, raw: bool = False,
                  timeout: float = 60) -> object:
@@ -49,6 +50,9 @@ class FakeApi:
                     "derived": {"segments": "sha256:abc"}}
         if (method, path) == ("GET", "/blobs/sha256:abc"):
             return (SRC / "segments.json").read_bytes()
+        if (method, path) == ("POST", f"/missions/{mid}/cancel"):
+            self.cancelled = True
+            return {**self.mission, "status": "cancelled"}
         if (method, path) == ("POST", f"/missions/{mid}/resume"):
             self.approved = True
             return self.mission
@@ -86,7 +90,7 @@ def test_run_case_follows_approves_exports_and_measures(tmp_path: Path, monkeypa
                        "inputs": {"session": {"sc_session_id": "20261023-163737-10f6"}}}
     resume = next(c for c in api.calls if c[1].endswith("/resume"))
     assert resume[2]["action"] == "approve" and resume[2]["artifact_version"] == 1
-    assert entry["status"] == "done"
+    assert entry["status"] == "done" and entry["exported"] is True
     assert entry["measurements"]["done_criterion"] == {"applies": True, "limit_s": 600, "met": True}
     assert entry["measurements"]["writer_json_repairs"]["measured"] is False      # no proxy in this test
     assert len(entry["questions"]) == 4
@@ -96,11 +100,18 @@ def test_run_case_follows_approves_exports_and_measures(tmp_path: Path, monkeypa
 def test_run_case_cancels_a_mission_that_asks_the_teacher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     api = FakeApi()
     api.mission = {**api.mission, "interrupt": {**api.mission["interrupt"], "kind": "question"}}
+    for e in api.events:
+        if e["type"] == "interrupt.opened":
+            e["data"]["interrupt"]["kind"] = "question"
     monkeypatch.setattr(run, "call", api)
     monkeypatch.setattr(run, "POLL_S", 0)
     case = {"id": "q", "language": "zh", "length_min": 45, "mission": {"locale": "zh-CN"}, "sc_session": {"ptl": "s"}}
-    with pytest.raises(AssertionError, match="cancel"):   # the fake has no cancel route: the call is what matters
-        run.run_case("http://x/api/v1", case, args(tmp_path), tmp_path / "out", None)
+    entry = run.run_case("http://x/api/v1", case, args(tmp_path), tmp_path / "out", None)
+    assert api.cancelled
+    assert entry["status"] == "waiting" and entry["stopped_at"] == "question"
+    assert entry["measurements"]["draft"] is False
+    assert (tmp_path / "out" / "missions" / "q" / "events.json").exists()
+    assert not any(c[1].endswith("/resume") for c in api.calls)
 
 
 def test_dataset_manifest_and_writing_a_session_id(tmp_path: Path) -> None:
@@ -122,7 +133,7 @@ def test_dataset_manifest_and_writing_a_session_id(tmp_path: Path) -> None:
 
 
 def test_transcript_language() -> None:
-    assert process.transcript_language("[0-3] 教师: 今天我们来学习影子的秘密。\n[3-5] 学生_1: 好的") == "zh"
+    assert process.transcript_language("[0-3] 教师: 这是一行测试文字。\n[3-5] 学生_1: 好的") == "zh"
     assert process.transcript_language("[0-3] TEACHER: Today we look at the periodic table.") == "en"
     assert process.transcript_language("") == "en"
 
@@ -168,3 +179,51 @@ def test_capture_proxy_records_into_the_mission_folder(tmp_path: Path) -> None:
     assert [f.name for f in saved] == ["001-200.json", "002-200.json"]
     rec = json.loads(saved[1].read_text(encoding="utf-8"))
     assert rec["request"] == {"n": 3} and rec["response"] == {"echo": {"n": 3}} and rec["status"] == 200
+
+
+def test_source_info(tmp_path: Path) -> None:
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    (copy / ".source-commit").write_text("ee4130b\n", encoding="utf-8")
+    assert common.source_info(copy) == {"dir": str(copy), "kind": "copy", "commit": "ee4130b", "dirty": None}
+    assert common.source_info(tmp_path / "nope")["kind"] == "missing"
+    here = common.source_info(EVAL.parent, ignore=("eval",))
+    assert here["kind"] == "git" and len(here["commit"]) == 40 and isinstance(here["dirty"], bool)
+
+
+def test_a_call_in_flight_stays_with_the_mission_it_started_in(tmp_path: Path) -> None:
+    arrived, release = threading.Event(), threading.Event()
+
+    class Slow(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            self.rfile.read(int(self.headers["Content-Length"]))
+            arrived.set()
+            release.wait(10)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a: object) -> None:
+            pass
+
+    up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=up.serve_forever, daemon=True).start()
+    proxy = CaptureProxy(0, f"http://127.0.0.1:{up.server_address[1]}", tmp_path / "unassigned")
+    proxy.start()
+    try:
+        proxy.record_into(tmp_path / "first")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(f"http://127.0.0.1:{proxy.server.server_address[1]}/v1/chat/completions",
+                                     method="POST", data=b"{}", headers={"Content-Type": "application/json"})
+        t = threading.Thread(target=lambda: opener.open(req, timeout=10).read())
+        t.start()
+        assert arrived.wait(10)              # the proxy fixed the folder before it forwarded
+        proxy.record_into(tmp_path / "second")
+        release.set()
+        t.join(10)
+    finally:
+        proxy.stop()
+        up.shutdown()
+    assert [f.name for f in (tmp_path / "first").iterdir()] == ["001-200.json"]
+    assert not (tmp_path / "second").exists()

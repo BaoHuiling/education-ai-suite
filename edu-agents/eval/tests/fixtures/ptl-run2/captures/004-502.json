@@ -1,0 +1,91 @@
+{
+ "path": "/v1/chat/completions",
+ "status": 502,
+ "seconds": 4.0,
+ "stage": "edu_agents",
+ "request": {
+  "max_completion_tokens": 1500,
+  "stream": false,
+  "temperature": 0.2,
+  "enable_thinking": false,
+  "tool_choice": "required",
+  "parallel_tool_calls": true,
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "session_get_segments"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "session_get_summary"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "session_get_topics"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "session_search_transcript"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "finish_plan"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "abstain"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ask_teacher"
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "system",
+    "content": "placeholder"
+   },
+   {
+    "role": "user",
+    "content": "placeholder"
+   },
+   {
+    "role": "assistant",
+    "content": "placeholder"
+   },
+   {
+    "role": "tool",
+    "content": "placeholder"
+   },
+   {
+    "role": "user",
+    "content": "placeholder"
+   },
+   {
+    "role": "user",
+    "content": "placeholder"
+   }
+  ]
+ },
+ "response": {
+  "error": {
+   "message": "model produced invalid arguments: arguments.topic_ids: matches none of anyOf",
+   "type": "tool_call_validation_failed",
+   "code": null
+  }
+ }
+}

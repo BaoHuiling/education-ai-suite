@@ -81,22 +81,22 @@ def ts(value: str) -> float:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
 
 
-def source_info(folder: Path) -> dict[str, Any]:
-    """Which code a folder holds: a git checkout (commit, dirty), or a copy with a ``.source-commit`` file."""
+def source_info(folder: Path, ignore: tuple[str, ...] = ()) -> dict[str, Any]:
+    """Which code a folder holds: a copy with a ``.source-commit`` file, or a git checkout (commit, and whether
+    files outside ``ignore`` have uncommitted changes)."""
     info: dict[str, Any] = {"dir": str(folder)}
     if not folder.is_dir():
         return {**info, "kind": "missing"}
-    try:
-        commit = _git(folder, "rev-parse", "HEAD")
-        dirty = bool(_git(folder, "status", "--porcelain", "--", "."))
-        return {**info, "kind": "git", "commit": commit, "dirty": dirty,
-                "branch": _git(folder, "rev-parse", "--abbrev-ref", "HEAD")}
-    except (OSError, subprocess.CalledProcessError):
-        pass
     marker = folder / ".source-commit"
     if marker.is_file():
         return {**info, "kind": "copy", "commit": marker.read_text(encoding="utf-8").strip(), "dirty": None}
-    return {**info, "kind": "unknown"}
+    try:
+        commit = _git(folder, "rev-parse", "HEAD")
+        dirty = bool(_git(folder, "status", "--porcelain", "--", ".", *(f":(exclude){p}" for p in ignore)))
+        return {**info, "kind": "git", "commit": commit, "dirty": dirty,
+                "branch": _git(folder, "rev-parse", "--abbrev-ref", "HEAD")}
+    except (OSError, subprocess.CalledProcessError):
+        return {**info, "kind": "unknown"}
 
 
 def _git(folder: Path, *args: str) -> str:

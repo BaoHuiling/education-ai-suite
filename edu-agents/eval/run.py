@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
             "started_at": now(),
             "harness": source_info(EVAL_DIR),
             "under_test": {
-                "edu_agents": {**source_info(ea_dir), "server_version": health.get("version")},
+                "edu_agents": {**source_info(ea_dir, ignore=("eval",)), "server_version": health.get("version")},
                 "sc": {**source_info(sc_dir), "health": sc_health(a.sc_url)},
                 "llm": (health.get("providers") or {}).get("default"),
             },
@@ -63,8 +63,8 @@ def main(argv: list[str] | None = None) -> int:
             "missions": [],
         }
         if not results["data_root_fresh"]:
-            print("warning: edu-agents' data root has missions or drafts from before; approved drafts of earlier runs "
-                  "can be found by item_search. Start it with a new --data-root.", flush=True)
+            print("note: edu-agents' data folder has missions or drafts from before; start it with a new --data-root "
+                  "to keep runs apart.", flush=True)
         write_json(out / "results.json", results)
         for case in cases:
             results["missions"].append(run_case(api, case, a, out, proxy))
@@ -90,7 +90,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--api", default="http://127.0.0.1:8100", help="edu-agents")
     p.add_argument("--sc-url", default="http://127.0.0.1:8000", help="Smart Classroom (model and health)")
     p.add_argument("--capture-port", type=int, default=8002)
-    p.add_argument("--no-capture", action="store_true", help="edu-agents talks to SC directly; no JSON repair count")
+    p.add_argument("--no-capture", action="store_true",
+                   help="no proxy: edu-agents must then send its model calls to SC itself; no JSON repair count")
     p.add_argument("--timeout-s", type=float, default=1800, help="per mission, until the draft")
     p.add_argument("--ready-timeout-s", type=float, default=180)
     p.add_argument("--edu-agents-dir", default=str(EVAL_DIR.parent), help="the edu-agents code that runs")
@@ -156,7 +157,7 @@ def run_case(api: str, case: dict[str, Any], a: argparse.Namespace, out: Path,
         itr = m.get("interrupt") or {}
         if m["status"] == "waiting" and itr.get("kind") == "output_review":
             save_draft(api, m, mdir)
-            final = approve_and_export(api, m, mdir)
+            final, entry["exported"] = approve_and_export(api, m, mdir)
             write_json(mdir / "mission-final.json", final)
             entry["status"] = final["status"]
         else:
@@ -165,7 +166,6 @@ def run_case(api: str, case: dict[str, Any], a: argparse.Namespace, out: Path,
             if m["status"] in ACTIVE or m["status"] == "waiting":
                 entry["stopped_at"] = itr.get("kind") or "timeout"
                 call(api, "POST", f"/missions/{mid}/cancel")
-        write_json(mdir / "events.json", all_events(api, mid))
     except (HttpError, OSError) as exc:
         entry["status"] = "harness_error"
         entry["error"] = str(exc)[:500]
@@ -174,6 +174,11 @@ def run_case(api: str, case: dict[str, Any], a: argparse.Namespace, out: Path,
         if proxy is not None:
             proxy.record_into(None)
         write_json(mdir / "client.json", client)
+        if "mission_id" in entry:
+            try:
+                write_json(mdir / "events.json", all_events(api, entry["mission_id"]))
+            except (HttpError, OSError) as exc:
+                entry.setdefault("error", f"events not saved: {exc}"[:500])
     if "mission_id" in entry:
         entry["measurements"] = measure(mdir)
         entry["questions"] = questions(mdir)
@@ -206,7 +211,8 @@ def save_draft(api: str, m: dict[str, Any], mdir: Path) -> None:
     (mdir / "segments.json").write_bytes(segments)
 
 
-def approve_and_export(api: str, m: dict[str, Any], mdir: Path) -> dict[str, Any]:
+def approve_and_export(api: str, m: dict[str, Any], mdir: Path) -> tuple[dict[str, Any], bool]:
+    """Approve the draft and save its Markdown export; the final mission and whether the export was saved."""
     itr = m["interrupt"]
     art = itr["artifact"]
     call(api, "POST", f"/missions/{m['id']}/resume",
@@ -217,16 +223,18 @@ def approve_and_export(api: str, m: dict[str, Any], mdir: Path) -> dict[str, Any
             break
         time.sleep(1)
     exp = call(api, "POST", f"/artifacts/{art['artifact_id']}/exports", {"format": "md", "version": art["version"]})
+    exported = False
     for _ in range(30):
         try:
             (mdir / "export.md").write_bytes(call(api, "GET", f"/exports/{exp['export_id']}/file", raw=True))
+            exported = True
             break
         except HttpError as exc:
             if exc.status not in (404, 409):
                 raise
             time.sleep(1)
-    print(f"   {m['status']}, exported", flush=True)
-    return m
+    print(f"   {m['status']}, " + ("exported" if exported else "export not ready after 30 s"), flush=True)
+    return m, exported
 
 
 def all_events(api: str, mid: str) -> dict[str, Any]:

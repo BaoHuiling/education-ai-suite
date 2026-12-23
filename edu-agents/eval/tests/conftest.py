@@ -11,9 +11,19 @@ sys.path.insert(0, str(EVAL))
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
+def _copy(tmp_path: Path, name: str) -> Path:
+    dst = tmp_path / "missions" / name
+    shutil.copytree(FIXTURES / name, dst)
+    return dst
+
+
 @pytest.fixture
 def run46(tmp_path: Path) -> Path:
-    """A copy of the saved PTL run 46 (scrubbed), free to modify."""
-    dst = tmp_path / "missions" / "ptl-run46"
-    shutil.copytree(FIXTURES / "ptl-run46", dst)
-    return dst
+    """PTL run 46 (scrubbed), free to modify: LLM plan, two rewrites after the structural check, a warning."""
+    return _copy(tmp_path, "ptl-run46")
+
+
+@pytest.fixture
+def run2(tmp_path: Path) -> Path:
+    """PTL run 2 (scrubbed), on the code m2/integration started from: planner fallback, three critic passes."""
+    return _copy(tmp_path, "ptl-run2")
