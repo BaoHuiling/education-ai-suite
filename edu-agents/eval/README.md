@@ -82,20 +82,24 @@ edu-agents version, SC's health, the model, the platform, and whether edu-agents
 
 ## Rating, report and audit
 
-`review.py` starts one headless `claude -p` run per question, without tools and in an empty folder. It sees only
-`rubric.md`, the question with its key, the text of the segments the question cites, the requested type and
+`review.py` starts one headless `claude -p` run per question, without tools, user settings or MCP servers, in an
+empty folder, on a pinned model (`--model opus`; without user settings the CLI's default model differs). It sees
+only `rubric.md`, the question with its key, the text of the segments the question cites, the requested type and
 difficulty, and the other questions of the draft (for duplicates), never the writer's or the critic's prompts or
 other outputs. It answers pass or fail with one line each: answerable from the cited segments; about lesson
-content, not class routine; matches the requested type and difficulty; not a duplicate. `results.json` records the
-verdicts, the reviewer model and the SHA-256 of the rubric text sent. A question is rated once; `--again` rates
-all again.
+content, not class routine; matches the requested type and difficulty; not a duplicate. Each rating records the
+reviewer model and the SHA-256 of the reviewer prompt (system prompt, rubric and layout); a rating made with
+another prompt is made again, `--again` rates all again. The exit code is 1 while a question is unrated (a reply
+that stayed unreadable after one retry): run it again.
 
-It then draws the audit sample: 10 % of the rated questions, at least 2, with a seed recorded in `results.json`.
-`report.py` lists the sample with the reviewer's verdicts. Write the verdicts you disagree with into `audit.yaml`
-beside `results.json` (unlisted criteria count as agreed; `disagree: []` if you agree with all), and run
-`report.py` again for the agreement rate:
+Once every question is rated it draws the audit sample: 10 % of the questions, at least 2, with a seed recorded in
+`results.json`. `report.py` lists the sample with the cited segments, the other questions and the reviewer's
+verdicts. Write the verdicts you disagree with into `audit.yaml` beside `results.json`, with the sample's seed
+(unlisted criteria count as agreed; `disagree: []` if you agree with all), and run `report.py` again for the
+agreement rate. An `audit.yaml` for another seed is not counted; unknown questions or criteria are listed.
 
 ```yaml
+seed: 1234567
 disagree:
   - {question: chemistry/q02, criteria: [answerable], note: the answer is in the next segment}
 ```

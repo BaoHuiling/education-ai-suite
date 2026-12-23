@@ -38,20 +38,38 @@ def test_report_of_one_run(run46: Path) -> None:
                                       "00:18-04:35 of 04:35 (94%)", "0/4"]
     assert next(x for x in text.splitlines() if x.startswith("| chemistry")).count("| - ") == 11
     assert "| lesson_content | 0 | 4 |" in text and "| answerable | 4 | 4 |" in text
-    assert "2 of 4 questions, drawn with seed 11" in text
+    assert "2 of 4 questions, drawn with seed 11" in text and "`seed: 11`" in text
     assert "lesson_content: **fail**: rules" in text
+    assert "  - cited:" in text and "placeholder" in text.split("  - cited:")[1].splitlines()[1]
+    assert "  - other questions: stem placeholder / stem placeholder / stem placeholder" in text
     assert "Audit: not done yet (no audit.yaml)." in text
+    assert "unrated" not in text
+
+
+def test_unrated_questions_show_and_hold_back_the_sample(run46: Path) -> None:
+    root = make_results(run46)
+    answers = iter([json.dumps(VERDICTS)] * 2 + ["broken"] * 4)
+    R.review(root, lambda p: (next(answers), "claude-x"), again=True)
+    text = P.report(root)
+    assert "**2 questions unrated**" in text
+    assert next(x for x in text.splitlines() if x.startswith("| jingjixue")).endswith("0/2, **2 unrated** |")
+    assert "No audit sample: not every question is rated yet" in text
 
 
 def test_audit_agreement(run46: Path) -> None:
     root = make_results(run46)
     sample = json.loads((root / "results.json").read_text(encoding="utf-8"))["audit"]["sample"]
     (root / "audit.yaml").write_text(
-        f"disagree:\n  - question: {sample[0]}\n    criteria: [lesson_content, answerable]\n"
+        f"seed: 11\ndisagree:\n  - question: {sample[0]}\n    criteria: [lesson_content, answerable, duplicate]\n"
         "  - question: jingjixue/q99\n    criteria: [answerable]\n", encoding="utf-8")
-    assert "the user agrees with 6 of 8 verdicts (75%)" in P.report(root)
-    (root / "audit.yaml").write_text("disagree: []\n", encoding="utf-8")
+    text = P.report(root)
+    assert "the user agrees with 6 of 8 verdicts (75%)" in text
+    assert "- audit.yaml: `duplicate` is not a criterion" in text
+    assert "- audit.yaml: `jingjixue/q99` is not in the sample" in text
+    (root / "audit.yaml").write_text("seed: 11\ndisagree: []\n", encoding="utf-8")
     assert "agrees with 8 of 8 verdicts (100%)" in P.report(root)
+    (root / "audit.yaml").write_text("seed: 5\ndisagree: []\n", encoding="utf-8")
+    assert "Audit: **not counted**: audit.yaml is for seed 5, the sample now is seed 11." in P.report(root)
 
 
 def test_comparison_of_two_runs(run46: Path, tmp_path: Path) -> None:

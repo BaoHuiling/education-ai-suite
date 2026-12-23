@@ -37,11 +37,17 @@ def test_prompt_holds_only_what_the_spec_allows(run46: Path) -> None:
     assert all(f"OTHER-{o['slot_id']}" in p for o in qs[1:])
     assert "WRITER-EXPLANATION" not in p and "WRITER-KP" not in p
     assert "SPDX" not in p
+    p = R.build_prompt({**q, "requested": None}, segs, others)
+    assert "type: unknown, difficulty: unknown" in p          # a missing plan slot shows, not the item's own type
 
 
-def test_rubric_hash_is_of_the_text_sent() -> None:
-    assert R.rubric_hash().startswith("sha256:") and len(R.rubric_hash()) == 7 + 64
-    assert "SPDX" not in R.rubric()
+def test_prompt_hash_covers_system_prompt_rubric_and_layout(monkeypatch: pytest.MonkeyPatch) -> None:
+    h = R.prompt_hash()
+    assert h.startswith("sha256:") and len(h) == 7 + 64 and "SPDX" not in R.rubric()
+    monkeypatch.setattr(R, "SYSTEM", R.SYSTEM + " Be brief.")
+    h2 = R.prompt_hash()
+    monkeypatch.setattr(R, "rubric", lambda: "another rubric")
+    assert len({h, h2, R.prompt_hash()}) == 3
 
 
 @pytest.mark.parametrize("text", [json.dumps(GOOD), "Here:\n```json\n" + json.dumps(GOOD) + "\n```",
@@ -73,7 +79,8 @@ def test_review_rates_every_question_and_draws_the_sample(run46: Path) -> None:
     assert len(prompts) == 12
     qs = [q for m in out["missions"] for q in m["questions"]]
     assert all(q["rating"]["verdicts"]["type_difficulty"]["pass"] is False for q in qs)
-    assert out["review"] == {"rubric_sha256": R.rubric_hash(), "models": ["claude-test"]}
+    assert all(q["rating"]["prompt_sha256"] == R.prompt_hash() for q in qs)
+    assert out["review"] == {"prompt_sha256": R.prompt_hash(), "unrated": [], "models": ["claude-test"]}
     assert out["audit"]["seed"] == 7 and len(out["audit"]["sample"]) == 2       # 10 % of 12, at least 2
     assert out["audit"]["sample"] == R.audit_sample([f"case{i}/q0{j}" for i in range(3) for j in range(1, 5)], 7)
     assert read_json(root / "results.json")["audit"] == out["audit"]
@@ -84,11 +91,61 @@ def test_review_rates_every_question_and_draws_the_sample(run46: Path) -> None:
 def test_an_unreadable_answer_is_retried_once_then_recorded(run46: Path) -> None:
     root = results_from(run46)
     answers = iter(["not json", json.dumps(GOOD)] + ["still not json"] * 10)
-    out = R.review(root, lambda p: (next(answers), "m"), seed=1)
+    calls = []
+
+    def runner(prompt: str) -> tuple[str, str]:
+        calls.append(prompt)
+        return next(answers), "m"
+
+    assert R.main([str(root)], runner=runner) == 1        # questions left unrated
+    out = read_json(root / "results.json")
     qs = out["missions"][0]["questions"]
+    assert len(calls) == 2 + 3 * 2
     assert "verdicts" in qs[0]["rating"]
     assert all(q["rating"]["error"].startswith("unreadable reply") for q in qs[1:])
-    assert out["audit"]["sample"] == ["case0/q01"]        # only rated questions are sampled
+    assert out["review"]["unrated"] == ["case0/q02", "case0/q03", "case0/q04"]
+    assert "audit" not in out                             # the sample waits until every question is rated
+
+
+def test_a_changed_prompt_rates_again(run46: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = results_from(run46)
+    calls = []
+
+    def runner(prompt: str) -> tuple[str, str]:
+        calls.append(prompt)
+        return json.dumps(GOOD), "m"
+
+    R.review(root, runner, seed=3)
+    assert len(calls) == 4
+    monkeypatch.setattr(R, "rubric", lambda: "a stricter rubric")
+    out = R.review(root, runner)
+    assert len(calls) == 8 and all(c.startswith("a stricter rubric") for c in calls[4:])
+    assert out["review"]["prompt_sha256"] == R.prompt_hash() and out["audit"]["seed"] == 3
+
+
+def test_claude_runner_command_and_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = {}
+
+    class Done:
+        returncode = 0
+        stderr = ""
+        stdout = json.dumps({"is_error": False, "result": "{...}", "modelUsage": {"claude-opus-5-5": {}}})
+
+    def fake_run(cmd: list[str], **kw: object) -> Done:
+        seen.update(cmd=cmd, **kw)
+        return Done()
+
+    monkeypatch.setattr(R.subprocess, "run", fake_run)
+    assert R.claude_runner("claude-x", "opus")("PROMPT") == ("{...}", "claude-opus-5-5")
+    cmd = seen["cmd"]
+    assert cmd[:2] == ["claude-x", "-p"] and seen["input"] == "PROMPT"
+    for flag, value in (("--tools", ""), ("--setting-sources", ""), ("--model", "opus"), ("--output-format", "json")):
+        assert cmd[cmd.index(flag) + 1] == value
+    assert "--strict-mcp-config" in cmd and "--no-session-persistence" in cmd
+    assert Path(str(seen["cwd"])) != Path.cwd()
+    Done.stdout = json.dumps({"is_error": True, "result": "Not logged in"})
+    with pytest.raises(RuntimeError, match="Not logged in"):
+        R.claude_runner("claude-x", "opus")("PROMPT")
 
 
 def test_audit_sample_size() -> None:

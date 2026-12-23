@@ -9,7 +9,9 @@ verdicts, and the agreement with the user's audit (``audit.yaml`` beside results
 measurements side by side per recording. Writes ``report.md`` (``compare.md`` for two runs) into the first folder
 unless --out.
 
-audit.yaml: the sampled questions where the user disagrees with the reviewer; unlisted criteria count as agreed.
+audit.yaml: the seed of the sample it was made for, and the sampled questions where the user disagrees with the
+reviewer; unlisted criteria count as agreed. An audit for another sample is not counted.
+    seed: 1234567
     disagree:
       - {question: chemistry/q02, criteria: [answerable], note: the key is in s0123}
 """
@@ -23,7 +25,7 @@ from typing import Any
 
 import yaml
 from common import read_json
-from review import CRITERIA, clock
+from review import CRITERIA, clock, is_rated
 
 
 def load(folder: Path) -> dict[str, Any]:
@@ -37,7 +39,13 @@ def cell(v: Any) -> str:
     return "-" if v is None else str(v).replace("|", "\\|").replace("\n", " ")
 
 
-def row(m: dict[str, Any]) -> list[str]:
+def verdicts(q: dict[str, Any], results: dict[str, Any]) -> dict[str, Any] | None:
+    """The question's verdicts if they were made with the reviewer prompt the run records."""
+    current = (results.get("review") or {}).get("prompt_sha256")
+    return q["rating"]["verdicts"] if current and is_rated(q, current) else None
+
+
+def row(m: dict[str, Any], results: dict[str, Any]) -> list[str]:
     x = m.get("measurements")
     if not x:
         return [m["case"], m.get("language", ""), str(m.get("length_min", "")), m.get("status", "-")] + ["-"] * 11
@@ -46,8 +54,11 @@ def row(m: dict[str, Any]) -> list[str]:
     rep = x["writer_json_repairs"]
     span = x["class_span"]
     done = x["done_criterion"]
-    rated = [q["rating"]["verdicts"] for q in m.get("questions") or [] if "verdicts" in (q.get("rating") or {})]
+    qs = m.get("questions") or []
+    rated = [v for q in qs if (v := verdicts(q, results))]
     allpass = f"{sum(all(v['pass'] for v in r.values()) for r in rated)}/{len(rated)}" if rated else "-"
+    if qs and len(rated) < len(qs):
+        allpass += f", **{len(qs) - len(rated)} unrated**"
     return [
         m["case"], m.get("language", ""), str(m.get("length_min", "")), m.get("status", "-"),
         f"{x['wall_s']:.0f}" if x["wall_s"] is not None else "-",
@@ -77,7 +88,7 @@ def pass_rates(results: dict[str, Any]) -> dict[str, tuple[int, int]]:
     out = {c: (0, 0) for c in CRITERIA}
     for m in results["missions"]:
         for q in m.get("questions") or []:
-            for c, v in ((q.get("rating") or {}).get("verdicts") or {}).items():
+            for c, v in (verdicts(q, results) or {}).items():
                 p, n = out[c]
                 out[c] = (p + bool(v["pass"]), n + 1)
     return out
@@ -102,52 +113,68 @@ def under_test(results: dict[str, Any]) -> list[str]:
         f"- Smart Classroom: {code(u.get('sc') or {})}",
         f"- Model: {', '.join(u.get('models') or []) or '-'}",
         f"- edu-agents data folder new: {results.get('data_root_fresh')}; model calls captured: {results.get('capture')}",
-        f"- Reviewer: {', '.join(rev.get('models') or []) or 'not run'}; rubric `{rev.get('rubric_sha256', '-')[:19]}`"
+        f"- Reviewer: {', '.join(rev.get('models') or []) or 'not run'}; prompt `{rev.get('prompt_sha256', '-')[:19]}`"
+        + (f"; **{len(rev['unrated'])} questions unrated**" if rev.get("unrated") else "")
         + (f"; audit seed {audit['seed']}" if audit else ""),
     ]
-
-
-def questions_by_key(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {f"{m['case']}/{q['slot_id']}": q for m in results["missions"] for q in m.get("questions") or []}
 
 
 def audit_section(results: dict[str, Any], folder: Path) -> list[str]:
     audit = results.get("audit")
     if not audit:
-        return ["No audit sample: the questions are not rated yet (review.py)."]
-    qs = questions_by_key(results)
-    out = [f"{len(audit['sample'])} of {len(qs)} questions, drawn with seed {audit['seed']}. Disagreements go into "
-           "`audit.yaml` beside results.json.", ""]
+        return ["No audit sample: not every question is rated yet (review.py)."]
+    by_key = {f"{m['case']}/{q['slot_id']}": (m, q) for m in results["missions"] for q in m.get("questions") or []}
+    out = [f"{len(audit['sample'])} of {len(by_key)} questions, drawn with seed {audit['seed']}. Disagreements go "
+           f"into `audit.yaml` beside results.json, with `seed: {audit['seed']}`.", ""]
     for key in audit["sample"]:
-        q = qs[key]
+        m, q = by_key[key]
         asked = q.get("requested") or {}
+        segs = {s["seg_id"]: s for s in read_json(folder / m["dir"] / "segments.json", [])}
         out += [f"**{key}** ({asked.get('type')}, {asked.get('difficulty')}): {q.get('stem')}"]
         out += [f"  - {o}" for o in q.get("options") or []]
-        out += [f"  - key: {q.get('answer')}"]
-        for c, v in (q.get("rating") or {}).get("verdicts", {}).items():
+        out += [f"  - key: {q.get('answer')}", "  - cited:"]
+        for e in q.get("evidence") or []:
+            s = segs.get(e["seg_id"])
+            out.append(f"    - {e['seg_id']} [{clock(s['start_s'])}-{clock(s['end_s'])}] {s.get('role', '')}: {s['text']}"
+                       if s else f"    - {e['seg_id']} (not found)")
+        others = [o.get("stem") for o in m.get("questions") or [] if o is not q]
+        out.append("  - other questions: " + " / ".join(map(str, others)))
+        for c, v in (verdicts(q, results) or {}).items():
             out.append(f"  - {c}: {'pass' if v['pass'] else '**fail**'}: {v['why']}")
         out.append("")
-    out.append(agreement(audit, folder / "audit.yaml"))
+    out += agreement(audit, folder / "audit.yaml")
     return out
 
 
-def agreement(audit: dict[str, Any], path: Path) -> str:
+def agreement(audit: dict[str, Any], path: Path) -> list[str]:
     if not path.exists():
-        return "Audit: not done yet (no audit.yaml)."
+        return ["Audit: not done yet (no audit.yaml)."]
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if data.get("seed") != audit["seed"]:
+        return [f"Audit: **not counted**: audit.yaml is for seed {data.get('seed')}, the sample now is seed "
+                f"{audit['seed']}."]
     sample = set(audit["sample"])
-    disagreed = {(d["question"], c) for d in data.get("disagree") or [] if d.get("question") in sample
-                 for c in d.get("criteria") or [] if c in CRITERIA}
+    disagreed, problems = set(), []
+    for d in data.get("disagree") or []:
+        if d.get("question") not in sample:
+            problems.append(f"`{d.get('question')}` is not in the sample")
+            continue
+        for c in d.get("criteria") or []:
+            if c in CRITERIA:
+                disagreed.add((d["question"], c))
+            else:
+                problems.append(f"`{c}` is not a criterion ({', '.join(CRITERIA)})")
     total = len(sample) * len(CRITERIA)
-    return (f"Audit: the user agrees with {total - len(disagreed)} of {total} verdicts "
-            f"({(total - len(disagreed)) / total:.0%}).")
+    out = [f"Audit: the user agrees with {total - len(disagreed)} of {total} verdicts "
+           f"({(total - len(disagreed)) / total:.0%})."]
+    return out + [f"- audit.yaml: {p}, not counted" for p in problems]
 
 
 def report(folder: Path) -> str:
     results = load(folder)
     rates = pass_rates(results)
     lines = [f"# Evaluation run: {results.get('platform')}", "", *under_test(results), "", "## Missions", "",
-             *table(HEAD, [row(m) for m in results["missions"]]), "",
+             *table(HEAD, [row(m, results) for m in results["missions"]]), "",
              "Calls p/w/c: planner, writer, critic. Invalid p/w: planner replies that were not a tool call, writer "
              "replies that gave no item. JSON repairs: writer replies strict parsing rejects / writer replies.", "",
              "## Rubric pass rates", "",
@@ -162,8 +189,8 @@ def compare(a_dir: Path, b_dir: Path) -> str:
     ma, mb = {m["case"]: m for m in a["missions"]}, {m["case"]: m for m in b["missions"]}
     rows = []
     for case in [c for c in ma if c in mb] + [c for c in mb if c not in ma]:
-        ra = row(ma[case]) if case in ma else ["-"] * len(HEAD)
-        rb = row(mb[case]) if case in mb else ["-"] * len(HEAD)
+        ra = row(ma[case], a) if case in ma else ["-"] * len(HEAD)
+        rb = row(mb[case], b) if case in mb else ["-"] * len(HEAD)
         rows += [[case if i == 3 else "", HEAD[i], ra[i], rb[i]] for i in range(3, len(HEAD))]
     pa, pb = pass_rates(a), pass_rates(b)
     lines = [f"# Comparison: {a_dir.name} vs {b_dir.name}", "", "A:", *under_test(a), "", "B:", *under_test(b), "",
