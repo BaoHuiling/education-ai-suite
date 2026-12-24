@@ -219,7 +219,14 @@ let mainWindow = null;
 let serverHandle = null;
 const logStore = new LogStore(servicePaths.managerLogDir());
 const serviceManager = new ServiceManager(logStore);
-const setupRunner = new SetupRunner(logStore);
+const setupRunner = new SetupRunner(logStore, {
+  backend: {
+    running: () => serviceManager.ownsProcess('backend'),
+    stop: () => serviceManager.stopService('backend'),
+    // adopt: false, as in restartService(): its port was just proved free.
+    start: () => serviceManager.startService('backend', { adopt: false }),
+  },
+});
 
 serviceManager.setStartGuard(() =>
   setupRunner.working

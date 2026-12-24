@@ -88,6 +88,8 @@ class ServiceManager extends EventEmitter {
     this.ticking = false;
     // () => { code, message } | null; see setStartGuard().
     this.startGuard = () => null;
+    // Set by shutdown(): nothing may start once the app is quitting.
+    this.closing = false;
 
     for (const service of registry.SERVICES) {
       this.state.set(service.id, {
@@ -177,6 +179,15 @@ class ServiceManager extends EventEmitter {
 
   emitChanged() {
     this.emit('changed', this.snapshot());
+  }
+
+  /**
+   * Whether a process this manager started for `id` is alive, from spawn to
+   * exit. Unlike the status, this is true while it is still loading and has
+   * no port yet, and false for a backend attached to (external).
+   */
+  ownsProcess(id) {
+    return this.children.has(id);
   }
 
   setStatus(id, status, patch = {}) {
@@ -287,6 +298,7 @@ class ServiceManager extends EventEmitter {
     if (!service) throw new Error(`Unknown service: ${id}`);
     if (!service.managed) throw new Error(`${service.label} is started by ${service.ownedBy}, not directly.`);
     if (!service.enabled()) throw new Error(`${service.label} is disabled in config.yaml.`);
+    if (this.closing) throw new Error('Smart Classroom is closing.');
     if (this.children.has(id)) return { started: false, reason: 'already-running' };
 
     if (adopt && (await probe(service))) {
@@ -476,6 +488,7 @@ class ServiceManager extends EventEmitter {
 
   // Called on app quit: only tear down what this process actually started.
   async shutdown() {
+    this.closing = true;
     this.stopPolling();
     for (const service of registry.SERVICES) {
       if (service.managed && this.children.has(service.id)) {

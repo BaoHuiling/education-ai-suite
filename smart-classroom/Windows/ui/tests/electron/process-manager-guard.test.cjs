@@ -43,3 +43,18 @@ test('the snapshot names the block for managed services only', () => {
   const clear = manager(() => null).snapshot();
   assert.equal(clear.find((service) => service.id === 'backend').startBlockedBy, null);
 });
+
+test('once shutdown has begun, nothing starts', async () => {
+  const services = manager(() => null);
+  await services.shutdown();
+  await assert.rejects(services.startService('backend', { adopt: false }), /closing/);
+  assert.equal(services.ownsProcess('backend'), false);
+});
+
+test('a process of its own counts as running before it has a port', () => {
+  const services = manager(() => null);
+  assert.equal(services.ownsProcess('backend'), false);
+  // As startService() records it, before the first health probe answers.
+  services.children.set('backend', { pid: 1234 });
+  assert.equal(services.ownsProcess('backend'), true);
+});

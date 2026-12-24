@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 
 const { SetupRunner, SETUP_ERROR } = require('../../electron/services/setup-runner.cjs');
 const registry = require('../../electron/services/registry.cjs');
+const proc = require('../../electron/services/win-proc.cjs');
 const { DECLINED_MESSAGE } = require('../../electron/services/elevation.cjs');
 
 // DL Streamer is asked for only with video analytics on.
@@ -46,11 +47,12 @@ const done = (tasks) => ({ declined: false, tasks, error: null });
 /**
  * A runner where only the administrator steps need work. Their checks report
  * `after` once a task has run (missing before), and the auto steps are stubbed.
+ * Without `backend`, nothing is running that a step would have to stop.
  */
-function runner(t, adminTasks, { after = { longPaths: 'ok', dlStreamer: 'ok' }, missing = [] } = {}) {
+function runner(t, adminTasks, { after = { longPaths: 'ok', dlStreamer: 'ok' }, missing = [], backend = null } = {}) {
   const lines = [];
   const logs = { note: (id, line) => lines.push(line), openSink() { }, closeSink() { } };
-  const setup = new SetupRunner(logs, { adminTasks });
+  const setup = new SetupRunner(logs, { adminTasks, backend });
   for (const id of setup.state.keys()) {
     setup.state.set(id, { ...setup.state.get(id), status: 'ok', repair: null });
   }
@@ -75,7 +77,7 @@ function runner(t, adminTasks, { after = { longPaths: 'ok', dlStreamer: 'ok' }, 
     });
   }
   setup.refreshEnvironment = async () => undefined;
-  setup.checkBackendStopped = async () => undefined;
+  if (!backend) setup.ensureBackendStopped = async () => undefined;
 
   const autoCalls = [];
   setup.runStep = ((original) => async (stepId, actionId) => {
@@ -207,24 +209,115 @@ test("a row's own button rejects with the reason when the prompt is declined", a
   assert.equal(setup.state.get('dlStreamer').status, 'failed');
 });
 
-test('with the backend running, DL Streamer stays out of the batch and long paths does not', async (t) => {
+/**
+ * The backend as main.cjs hands it over: a process this app started, alive
+ * until stop(). `timeline` records stop, start and each helper launch in order.
+ */
+function ownBackend(timeline, { stopError = null } = {}) {
+  const backend = {
+    alive: true,
+    running: () => backend.alive,
+    async stop() {
+      timeline.push('stop');
+      if (stopError) throw stopError;
+      backend.alive = false;
+    },
+    async start() {
+      timeline.push('start');
+      backend.alive = true;
+    },
+  };
+  return backend;
+}
+
+/** Report the backend's port as held or free, and put the real probe back after. */
+function portHeld(t, held) {
+  const real = proc.isPortFree;
+  proc.isPortFree = async () => !held;
+  t.after(() => {
+    proc.isPortFree = real;
+  });
+}
+
+test("the app's own backend is stopped before the prompt and started again after the install", async (t) => {
+  // Still loading its models, so its port is free: the process is what counts.
+  portHeld(t, false);
+  const timeline = [];
+  let harness;
+  const { adminTasks } = fakeHelper(async ({ tasks }) => {
+    timeline.push(`helper:${tasks.map((entry) => entry.id).join(',')}`);
+    harness.ran.add('dlStreamer');
+    return done({ dlStreamer: { ok: true } });
+  });
+  const backend = ownBackend(timeline);
+  harness = runner(t, adminTasks, { backend });
+  const { setup } = harness;
+
+  // Started again only once setup is idle, or the start guard would refuse it.
+  backend.start = ((start) => async () => {
+    assert.equal(setup.working, false);
+    return start();
+  })(backend.start);
+
+  await setup.runStep('dlStreamer', 'install');
+
+  assert.deepEqual(timeline, ['stop', 'helper:dlStreamer', 'start']);
+  assert.equal(setup.state.get('dlStreamer').status, 'ok');
+  assert.equal(backend.alive, true);
+});
+
+test('a failed install still starts the backend it stopped', async (t) => {
+  const timeline = [];
+  const { adminTasks } = fakeHelper(async () => done({ dlStreamer: { ok: false, exitCode: 1, error: 'exit 1' } }));
+  const backend = ownBackend(timeline);
+  const { setup } = runner(t, adminTasks, { backend });
+
+  await assert.rejects(setup.runStep('dlStreamer', 'install'), /upgrade to DL Streamer .* failed/);
+
+  assert.deepEqual(timeline, ['stop', 'start']);
+  assert.equal(backend.alive, true);
+});
+
+test('an automatic run keeps the backend stopped until its last step ends', async (t) => {
+  const timeline = [];
+  let harness;
+  const { adminTasks } = fakeHelper(async () => {
+    timeline.push('helper');
+    harness.ran.add('longPaths');
+    harness.ran.add('dlStreamer');
+    return done({ longPaths: { ok: true }, dlStreamer: { ok: true } });
+  });
+  harness = runner(t, adminTasks, { backend: ownBackend(timeline), missing: ['python'] });
+  const { setup, autoCalls } = harness;
+  setup.runStep = ((runStep) => async (stepId, actionId) => {
+    if (stepId === 'python') timeline.push('python');
+    return runStep(stepId, actionId);
+  })(setup.runStep);
+
+  const result = await setup.runAutomatic({ includeElevated: true });
+
+  assert.deepEqual(result.ran, ['longPaths', 'dlStreamer', 'python']);
+  assert.deepEqual(autoCalls, ['python']);
+  assert.deepEqual(timeline, ['stop', 'helper', 'python', 'start']);
+});
+
+test('a backend the app did not start is refused, and Windows is not asked', async (t) => {
+  // Attached to, e.g. started by the PowerShell scripts: no process of ours, only its port.
+  portHeld(t, true);
+  const timeline = [];
   let harness;
   const { adminTasks, launches } = fakeHelper(async () => {
     harness.ran.add('longPaths');
     return done({ longPaths: { ok: true } });
   });
-  harness = runner(t, adminTasks);
+  const backend = ownBackend(timeline);
+  backend.alive = false;
+  harness = runner(t, adminTasks, { backend });
   const { setup } = harness;
-  setup.checkBackendStopped = async (action) => {
-    if (action.requiresBackendStopped) {
-      throw Object.assign(new Error('Stop the backend first: it has files this step replaces in use.'), {
-        code: SETUP_ERROR.BACKEND_RUNNING,
-      });
-    }
-  };
 
   const result = await setup.runAutomatic({ includeElevated: true });
 
+  // Long paths does not need the backend stopped, so it still runs.
   assert.deepEqual(launches.map((tasks) => tasks.map((entry) => entry.id)), [['longPaths']]);
   assert.deepEqual(result.ran, ['longPaths']);
   assert.match(result.failed[0].error, /Stop the backend first/);
@@ -234,6 +327,41 @@ test('with the backend running, DL Streamer stays out of the batch and long path
   // And alone, from its own button, Windows is not asked at all.
   await assert.rejects(setup.runStep('dlStreamer', 'install'), { code: SETUP_ERROR.BACKEND_RUNNING });
   assert.equal(launches.length, 1);
+  assert.deepEqual(timeline, []);
+});
+
+test('a backend that will not stop refuses the step and is not started', async (t) => {
+  const timeline = [];
+  const { adminTasks, launches } = fakeHelper(async () => done({}));
+  const backend = ownBackend(timeline, { stopError: new Error('Backend stopped, but 8000 is still in use.') });
+  const { setup } = runner(t, adminTasks, { backend });
+
+  await assert.rejects(setup.runStep('dlStreamer', 'install'), /8000 is still in use/);
+
+  assert.equal(launches.length, 0);
+  assert.deepEqual(timeline, ['stop']);
+  assert.equal(setup.busy, false);
+});
+
+test('a step run by the app itself stops and restarts the backend too', async (t) => {
+  const timeline = [];
+  const { adminTasks } = fakeHelper(async () => done({}));
+  const { setup } = runner(t, adminTasks, { backend: ownBackend(timeline) });
+  const { step, action } = setup.find('venv', 'upgrade');
+  const real = { run: action.run, check: step.check };
+  t.after(() => {
+    action.run = real.run;
+    step.check = real.check;
+  });
+  action.run = async () => {
+    timeline.push('pip');
+  };
+  step.check = async () => ({ status: 'ok', detail: 'venv ok' });
+
+  // The real runStep: the harness stands in for it on steps that are not elevated.
+  await SetupRunner.prototype.runStep.call(setup, 'venv', 'upgrade');
+
+  assert.deepEqual(timeline, ['stop', 'pip', 'start']);
 });
 
 test('Cancel skips the tasks not yet started and ends the run after the one under way', async (t) => {
