@@ -90,6 +90,8 @@ class Retriever:
 
         # Over-fetch when post-processor is active to compensate for dedup reduction
         fetch_k = top_k * self._overfetch_multiplier
+        # What an app ingested under its own `app` key (e.g. edu-agents) is found only by a filter naming that app
+        absent = () if "app" in (filters or {}) else ("app",)
 
         # Search visual collection
         results = self.client.query(
@@ -98,6 +100,7 @@ class Retriever:
             filters=filters,
             n_results=fetch_k,
             list_filter_mode=list_filter_mode,
+            absent=absent,
         )
 
         # If text query, also search document collection and combine results
@@ -108,6 +111,7 @@ class Retriever:
                 filters=filters,
                 n_results=fetch_k,
                 list_filter_mode=list_filter_mode,
+                absent=absent,
             )
             results = self.post_processor.process_text_query_results(
                 query, results, doc_results, top_k,

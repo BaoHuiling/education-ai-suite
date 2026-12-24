@@ -804,6 +804,51 @@ Response:
 }
 ```
 
+#### Delete by metadata
+Removes everything an app ingested or uploaded with matching metadata: the indexed vectors, the stored files, the file records and the task records. For an app that tags what it ingests with its own `app` value (for example one `ingest-text` call per text chunk, all with `"app": "my-app", "doc_id": "42"`), one call replaces a `cleanup-task` call per task, and the vectors are removed in one delete.
+
+* URL: /api/v1/object/delete-by-meta
+
+* Method: POST
+
+* Pattern: SYNC
+
+* Parameters:
+
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `filter` | `object` | Yes | The `filter` of the search endpoint, equality only: different keys must all match, a list value matches any of its values, a list field (such as `tags`) matches if it contains the value. It must include `app`; class-session content indexed by Smart Classroom has no `app` and is removed with its session instead. `timestamp_start` / `timestamp_end` and empty lists are not accepted. |
+
+Items whose ingestion is still queued or running are left alone and counted in `pending`; call again after they finish.
+
+Request:
+```powershell
+curl --location 'http://127.0.0.1:9011/api/v1/object/delete-by-meta' \
+--header 'Content-Type: application/json' \
+--data '{"filter": {"app": "my-app", "doc_id": "42"}}'
+```
+Response:
+```json
+// example 1: 200 OK - Success
+{
+    "code": 20000,
+    "data": {
+        "deleted_entries": 12,
+        "deleted_tasks": 12,
+        "pending": 0
+    },
+    "message": "Deleted",
+    "timestamp": 1775723734
+}
+// example 2: 200 OK - Filter without the app
+{
+    "code": 40000,
+    "data": {},
+    "message": "'filter' must include 'app', the key an app tags its content with",
+    "timestamp": 1775723800
+}
+```
+
 #### List All Indexed Files
 Returns a comprehensive inventory of all files stored in the system, including their metadata, storage status, and indexing information. This endpoint aggregates data from SQLite (file metadata), LocalStorage (physical file existence), and the vector database (vector indices).
 

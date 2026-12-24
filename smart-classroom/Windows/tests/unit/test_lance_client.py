@@ -343,3 +343,19 @@ def test_failed_maintenance_is_retried_next_cycle(client, monkeypatch):
     assert COLL in shared._dirty
     shared._maintain_dirty()
     assert calls == [COLL, COLL] and COLL not in shared._dirty
+
+
+def test_a_key_in_absent_keeps_rows_that_have_it_out(client):
+    rows = _rows(6)
+    for r in rows[:2]:
+        r["meta"]["app"] = "edu-agents"
+    client.insert(rows, COLL)
+    q = [rows[0]["vector"]]
+    app_ids = {str(r["id"]) for r in rows[:2]}
+    assert not app_ids & set(client.query(COLL, q, None, 10, absent=("app",))["ids"][0])
+    assert set(client.query(COLL, q, {"type": "image"}, 10, absent=("app",))["ids"][0]) == {
+        str(r["id"]) for r in rows[2:] if r["meta"]["type"] == "image"}
+    assert set(client.query(COLL, q, {"app": "edu-agents"}, 10)["ids"][0]) == app_ids
+    # a collection that never had the key: nothing to keep out
+    client.insert(_rows(3, seed=1), "other")
+    assert len(client.query("other", [rows[0]["vector"]], None, 10, absent=("app",))["ids"][0]) == 3

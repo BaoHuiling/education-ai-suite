@@ -450,14 +450,20 @@ class LanceClientWrapper:
         return [r["id"] for r in s.select(["id"]).limit(count).to_list()]
 
     def query(self, collection_name: str, query_embeddings: list, filters: dict = None, n_results: int = 5,
-              list_filter_mode: str = "or"):
+              list_filter_mode: str = "or", absent: tuple = ()):
+        """Nearest rows matching `filters`; a key in `absent` must be missing from a row's metadata."""
         self.load_collection(collection_name)
         # Accept a single vector or a list of vectors.
         if query_embeddings is not None and len(query_embeddings) and not hasattr(query_embeddings[0], "__len__"):
             query_embeddings = [query_embeddings]
         out = {"ids": [], "metadatas": [], "distances": []}
         tbl = self._table(collection_name)
-        sql = _filter_sql(filters, self._meta_columns(tbl), list_filter_mode, linked=True) if tbl is not None else None
+        sql = None
+        if tbl is not None:
+            cols = self._meta_columns(tbl)
+            conds = [_filter_sql(filters, cols, list_filter_mode, linked=True)]
+            conds += [f"`{_col_name(k)}` IS NULL" for k in absent if _col_name(k) in cols]
+            sql = " AND ".join(f"({c})" for c in conds if c) or None
         refine = _REFINE_FACTOR if self._shared.indexed.get(collection_name) else None
         for q in query_embeddings:
             if tbl is None:

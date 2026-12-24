@@ -218,3 +218,19 @@ def test_maintain_builds_index_and_keeps_exact_results(client, monkeypatch):
     expected = [i for i in flat["ids"][0] if i not in (str(rows[1]["id"]), str(rows[2]["id"]))]
     assert indexed["ids"][0][:len(expected)] == expected
     assert client.count(COLL) == 598
+
+
+def test_a_key_in_absent_keeps_rows_that_have_it_out(client):
+    rows = _rows(6)
+    for r in rows[:2]:
+        r["meta"]["app"] = "edu-agents"
+    client.insert(rows, COLL)
+    q = [rows[0]["vector"]]
+    app_ids = {str(r["id"]) for r in rows[:2]}
+    assert not app_ids & set(client.query(COLL, q, None, 10, absent=("app",))["ids"][0])
+    assert set(client.query(COLL, q, {"type": "image"}, 10, absent=("app",))["ids"][0]) == {
+        str(r["id"]) for r in rows[2:] if r["meta"]["type"] == "image"}
+    assert set(client.query(COLL, q, {"app": "edu-agents"}, 10)["ids"][0]) == app_ids
+    # a collection that never had the key: nothing to keep out
+    client.insert(_rows(3, seed=1), "other")
+    assert len(client.query("other", [rows[0]["vector"]], None, 10, absent=("app",))["ids"][0]) == 3

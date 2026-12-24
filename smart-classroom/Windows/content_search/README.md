@@ -29,6 +29,7 @@ For installation and setup instructions, see [Get Started](../docs/user-guide/ge
 | `/api/v1/object/download` | GET | File download/preview |
 | `/api/v1/object/tags` | GET | List all tags |
 | `/api/v1/object/cleanup-task/{task_id}` | DELETE | Task and resource cleanup |
+| `/api/v1/object/delete-by-meta` | POST | Delete everything an app ingested with matching metadata |
 | `/api/v1/system/config` | GET | System configuration |
 | `/api/v1/system/reconcile` | POST | Storage consistency check |
 

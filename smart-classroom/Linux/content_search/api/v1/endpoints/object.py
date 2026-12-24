@@ -4,6 +4,7 @@
 #
 
 import os
+import shutil
 import urllib.parse
 import mimetypes
 import json
@@ -11,8 +12,9 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, File, UploadFile, BackgroundTasks, Form, Request, Path
 from fastapi.responses import StreamingResponse, Response
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 import re
+from utils import meta_filter
 from utils.database import get_db
 from utils.task_service import SESSION_ARTIFACT_TASK, task_service
 from utils.storage_service import storage_service
@@ -365,6 +367,130 @@ def list_tags(db: Session = Depends(get_db)):
                     tag_set.add(t.strip())
     return resp_200(data=sorted(tag_set), message="Tags retrieved")
 
+def _json_field(raw):
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except Exception:
+            return {}
+    return raw or {}
+
+
+def _task_storage(payload: dict, task_result):
+    """(run_id, file_key, bucket, ocr_text_key) of what a task stored."""
+    f_path = payload.get("file_key")
+    f_bucket = payload.get("bucket") or payload.get("bucket_name")
+    run_id = payload.get("run_id")
+    if not run_id and f_path and f_path.startswith("runs/"):
+        parts = f_path.split("/")
+        if len(parts) > 1:
+            run_id = parts[1]
+    # Check if this task produced an OCR text file
+    task_result = _json_field(task_result)
+    ocr_text_key = task_result.get("ocr_text_key") if isinstance(task_result, dict) else None
+    return run_id, f_path, f_bucket, ocr_text_key
+
+
+def _delete_task_storage(run_id, f_path, f_bucket, ocr_text_key):
+    """Delete a task's stored files: its whole run directory (raw + derived + OCR)
+    when it has one, else the file and its OCR text one by one."""
+    if run_id:
+        run_dir = storage_service.get_run_directory(run_id, bucket_name=f_bucket)
+        if run_dir.exists():
+            shutil.rmtree(run_dir)
+            logger.info(f"Deleted entire run directory: {run_dir} (raw + derived + OCR)")
+        else:
+            logger.warning(f"Run directory not found: {run_dir}")
+        return
+    if f_path and storage_service.file_exists(f_path):
+        storage_service.delete_file(f_path)
+    if ocr_text_key and storage_service.file_exists(ocr_text_key):
+        storage_service.delete_file(ocr_text_key)
+
+
+class DeleteByMetaRequest(BaseModel):
+    filter: Dict[str, Any]
+
+
+_RUNNING = {TaskStatus.PENDING.value, TaskStatus.QUEUED.value, TaskStatus.PROCESSING.value}
+# Tasks an app may have created through this API. Session artifacts are left to
+# DELETE /sessions/{session_id}.
+_APP_TASK_TYPES = ("text_ingest", "file_ingest_only", "file_search")
+
+
+@router.post("/delete-by-meta")
+async def delete_by_meta(request: DeleteByMetaRequest, db: Session = Depends(get_db)):
+    """Delete everything an app ingested or uploaded with matching metadata: the
+    index entries, the stored files and the task records.
+
+    `filter` is the /search filter without ranges, and must include `app`, the
+    key an app tags its own content with; class-session content has no `app`, so
+    this never touches it. Items whose ingest is still running are left alone
+    and counted in `pending`; call again once they have finished.
+    """
+    filters = request.filter
+    problem = meta_filter.problem(filters)
+    if problem:
+        return resp_200(code=BizCode.BAD_REQUEST, message=problem)
+
+    rows = db.execute(
+        text("SELECT id, status, payload, result FROM edu_ai_tasks WHERE task_type IN :types")
+        .bindparams(bindparam("types", expanding=True)),
+        {"types": list(_APP_TASK_TYPES)},
+    ).fetchall()
+    tasks, pending = [], 0
+    for row in rows:
+        record = dict(row._mapping)
+        payload = _json_field(record.get("payload"))
+        if not isinstance(payload, dict) or not meta_filter.matches(_json_field(payload.get("meta")), filters):
+            continue
+        if record.get("status") in _RUNNING:
+            pending += 1
+        else:
+            tasks.append((record["id"], payload, record.get("result")))
+
+    # A file a class session is attached to goes to that session first: its vectors take the
+    # session's metadata, so the filter below no longer matches them.
+    handed, errors = set(), []
+    for task_id, payload, task_result in tasks:
+        f_hash, f_path = (payload.get("file_hash") or "").strip(), _task_storage(payload, task_result)[1]
+        try:
+            if f_hash and f_path and await session_artifact_service.hand_over(db, f_hash, f_path):
+                handed.add(task_id)
+        except Exception as e:
+            logger.error(f"delete-by-meta: could not hand task {task_id} over to its class session: {e}")
+            errors.append(f"task {task_id}: {e}")
+    failed = {e.split(":", 1)[0].removeprefix("task ") for e in errors}
+
+    deleted = await search_service.delete_by_meta(filters)
+    if "error" in deleted:
+        return resp_200(**fail_process_failed(deleted["error"]))
+
+    deleted_tasks = 0
+    for task_id, payload, task_result in tasks:
+        if task_id in failed:
+            continue
+        try:
+            run_id, f_path, f_bucket, ocr_text_key = _task_storage(payload, task_result)
+            _delete_task_storage(run_id, f_path, f_bucket, ocr_text_key)
+            f_hash = (payload.get("file_hash") or "").strip()
+            if f_hash and task_id not in handed:
+                db.execute(text("DELETE FROM file_assets WHERE file_hash = :h AND file_path = :p"),
+                           {"h": f_hash, "p": f_path})
+            db.execute(text("DELETE FROM edu_ai_tasks WHERE id = :tid"), {"tid": task_id})
+            deleted_tasks += 1
+        except Exception as e:
+            logger.error(f"delete-by-meta: could not delete task {task_id}: {e}")
+            errors.append(f"task {task_id}: {e}")
+    db.commit()
+
+    data = {"deleted_entries": len(deleted.get("removed_ids") or []), "deleted_tasks": deleted_tasks,
+            "pending": pending}
+    if errors:
+        return resp_200(code=BizCode.PROCESS_FAILED, message="Deleted with errors", data={**data, "errors": errors})
+    return resp_200(data=data, message="Deleted")
+
+
 @router.delete("/cleanup-task/{task_id}")
 async def delete_specific_task(
     task_id: str,
@@ -386,46 +512,15 @@ async def delete_specific_task(
     except Exception:
         payload = {}
 
-    f_path = payload.get("file_key")
-    f_bucket = payload.get("bucket") or payload.get("bucket_name")
     f_hash = payload.get("file_hash")
-
-    run_id = payload.get("run_id")
-    if not run_id and f_path and f_path.startswith("runs/"):
-        parts = f_path.split("/")
-        if len(parts) > 1:
-            run_id = parts[1]
-
-    # Check if this task produced an OCR text file
-    task_result = record.get("result")
-    if isinstance(task_result, str):
-        try:
-            task_result = json.loads(task_result)
-        except Exception:
-            task_result = {}
-    ocr_text_key = (task_result or {}).get("ocr_text_key")
+    run_id, f_path, f_bucket, ocr_text_key = _task_storage(payload, record.get("result"))
 
     try:
         handed_over = bool(f_hash and f_path) and await session_artifact_service.hand_over(db, f_hash.strip(), f_path)
 
-        # Strategy: Delete entire run_id directory (includes raw + derived + OCR)
-        if run_id:
-            import shutil
-            run_dir = storage_service.get_run_directory(run_id, bucket_name=f_bucket)
-            if run_dir.exists():
-                shutil.rmtree(run_dir)
-                logger.info(f"Deleted entire run directory: {run_dir} (raw + derived + OCR)")
-            else:
-                logger.warning(f"Run directory not found: {run_dir}")
-        else:
-            # Fallback: delete files individually if run_id cannot be determined
+        if not run_id:
             logger.warning(f"No run_id found for task {task_id}, falling back to file-by-file deletion")
-            if f_path and storage_service.file_exists(f_path):
-                storage_service.delete_file(f_path)
-
-            # Delete OCR text file if exists
-            if ocr_text_key and storage_service.file_exists(ocr_text_key):
-                storage_service.delete_file(ocr_text_key)
+        _delete_task_storage(run_id, f_path, f_bucket, ocr_text_key)
 
         # If OCR was done, the index is under the .ocr.txt path
         index_path = ocr_text_key or f_path
