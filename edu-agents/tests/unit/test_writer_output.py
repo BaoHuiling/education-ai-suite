@@ -26,8 +26,8 @@ def test_live_writer_shapes_are_normalized() -> None:
     q1, q2 = items
     assert q1["options"] == ["A. An exhaustive treatise", "B. A guide based on meditation and experience",
                              "C. A list of theories", "D. A fictional story"]
-    assert q1["evidence"] == ["s0708", "s0709", "s0710"]
-    assert q2["options"] == [] and q2["evidence"] == ["s0082", "s0083"]
+    assert q2["options"] == []
+    assert "evidence" not in q1          # citations come from the plan, not from the writer
 
 
 def test_labelled_option_values_are_not_labelled_twice() -> None:
@@ -66,7 +66,7 @@ MISSING_COMMAS = """{
 def test_a_reply_with_missing_commas_is_repaired() -> None:
     q1 = _normalize_item(parse_json(MISSING_COMMAS)["items"][0])
     assert [o[:2] for o in q1["options"]] == ["A.", "B.", "C.", "D."]
-    assert q1["answer"] == "B" and q1["evidence"] == ["s0423", "s0424", "s0425"]
+    assert q1["answer"] == "B"
 
 
 def test_valid_json_is_read_strictly_and_garbage_still_fails() -> None:
@@ -83,4 +83,30 @@ def test_evidence_ids_in_student_text_are_flagged() -> None:
             "evidence": ["s0012", "s0013", "s0014"]}
     assert check_item(item) == ["mentions evidence ids s0012, s0013; students never see them"]
     item["explanation"] = "Plants make food with light; see the class at 01:12 (s00120 is not an id)."
+    assert check_item(item) == []
+
+
+def test_an_explanation_that_points_at_the_class_material_is_flagged() -> None:
+    item = {"slot_id": "q1", "type": "short_answer", "stem": "Why is benzene not a carbon allotrope?", "options": [],
+            "answer": "It is a compound of carbon and hydrogen.", "evidence": ["s0012"],
+            "explanation": "In this specific context of the talk, the focus was on extended structures."}
+    assert check_item(item) == ['the explanation refers to the class material ("the talk"); students never see it, '
+                                "explain from subject knowledge instead"]
+    item["explanation"] = "讲座中提到苯是分子。"
+    assert check_item(item)[0].startswith('the explanation refers to the class material ("讲座")')
+    item["explanation"] = "This is the core idea taught in the background material."
+    assert check_item(item)[0].startswith('the explanation refers to the class material ("background material")')
+    item["explanation"] = "Allotropes are forms of one element; experimental evidence shows benzene contains hydrogen."
+    assert check_item(item) == []
+    item["explanation"] = "Background radiation is not involved: benzene is a compound."
+    assert check_item(item) == []
+
+
+def test_a_question_about_the_lecture_itself_is_flagged() -> None:
+    item = {"slot_id": "q1", "type": "single_choice", "options": ["A. Energy", "B. Art", "C. Law"], "answer": "A",
+            "stem": "What does the department where the speaker works focus on, as mentioned in the talk?",
+            "evidence": ["s0012"], "explanation": "Materials for the energy transition."}
+    assert check_item(item) == ['the question refers to the class itself ("the speaker"); ask about the knowledge '
+                                "point, not about the lecture or the speaker"]
+    item["stem"] = "Which material is used in solid oxide fuel cells?"
     assert check_item(item) == []

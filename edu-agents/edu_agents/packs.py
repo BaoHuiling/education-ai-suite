@@ -286,6 +286,8 @@ def load_pack(directory: Path, *, tools: dict[str, ToolSpec], types: TypeRegistr
         try:
             schema = json.loads((directory / rel).read_text(encoding="utf-8"))
             jsonschema.Draft202012Validator.check_schema(schema)
+            if attr == "plan_schema" and schema.get("type") != "object":
+                raise ValueError("a plan is an object: it becomes the arguments of the planner's finish_plan")
             setattr(pack, attr, schema)
         except (OSError, ValueError, jsonschema.SchemaError) as exc:
             pack.problems.append(f"{attr} {rel}: {type(exc).__name__}: {str(exc)[:200]}")

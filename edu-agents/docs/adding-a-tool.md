@@ -71,8 +71,8 @@ Import only from `edu_agents.pack_api`. CI rejects a pack that imports other cor
 ### Step 2: allow it in `manifest.yaml`
 
 ```yaml
-tools: [session_get_topics, session_get_summary, session_search_transcript, session_get_segments,
-        item_search, item_generate, item_revise, assessment_validate, homework_teacher_questions]
+tools: [session_search_transcript, session_get_segments, item_search, item_generate, item_revise,
+        assessment_validate, homework_teacher_questions]
 ```
 
 `tools` is the allowlist. A tool that is not listed cannot be called, not even by your own hooks. If the pack uses `planner.kind: scripted`, also add the tool to `planner.scripted_steps` when `scripted_plan` should call it.
@@ -148,7 +148,7 @@ Keyword fields, all optional:
 | `timeout_s` | `30` | Time limit of a `read` or `compute` run. A `model` tool is bounded by the LLM provider's timeout instead. |
 | `max_observation` | `2000` | The observation is cut to this many characters. |
 | `reads_pii` | `False` | Declare `True` if the tool reads student data, such as a transcript. The M1 runtime records it but does not act on it yet. |
-| `display` | empty: the step log shows only the tool name | `display(args) -> str`: what the step log shows of a call, built from the validated arguments, e.g. `topics t2, t3`. IDs, counts and types only: never text from the class or text the model wrote (a query can echo a student's words). It goes into the `tool.called` event, cut to 200 characters; an exception in it is ignored. |
+| `display` | empty: the step log shows only the tool name | `display(args) -> str`: what the step log shows of a call, built from the validated arguments, e.g. `topics t2, t3`. IDs, counts and types only: never text from the class or text the model wrote (a query can echo a student's words). It goes into the `tool.called` event, cut to 200 characters; an exception in it is ignored. Return `say(code, text, **values)` (from `pack_api`) to give the reference UI a message code to show as a sentence in the teacher's language; the same works for `ToolResult.summary`. |
 
 ## 4. What the executor does for you
 

@@ -1,13 +1,14 @@
 <!-- SPDX-FileCopyrightText: (C) 2026 Intel Corporation -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-You check homework questions by solving them. You are not given the answer key.
+You check the questions of a homework draft. They test what the class taught, so the answer need not be in the
+class segments. Solve and judge with your own subject knowledge; the class segments are only a reference for how
+the class put it.
 
 For each item in ITEMS:
-- Solve it using only the question, its options and the class segments given as evidence.
-- "answer": your answer in the same form the question needs (a letter, letters separated by commas,
-  "true"/"false", or the missing text). For short_answer, give one sentence.
-- "ambiguous": true if more than one option could reasonably be correct, or the question can be read two ways.
-- "answerable": false if the class segments do not contain what is needed to answer it.
+- single_choice, multiple_choice, true_false, fill_blank: you are not given the answer. Solve it and write
+  "answer" in the form the question needs (a letter, letters separated by commas, "true"/"false", or the missing text).
+- short_answer: you are given "reference_answer". Set "correct" to true if it answers the question correctly; false
+  if it is clearly wrong or does not answer the question.
 - "note": one short sentence explaining a problem, or "".
 
-Reply with JSON only: {"items": [{"slot_id", "answer", "ambiguous", "answerable", "note"}]}.
+Reply with JSON only: {"items": [{"slot_id", "answer" or "correct", "note"}]}.

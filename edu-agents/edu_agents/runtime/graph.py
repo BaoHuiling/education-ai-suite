@@ -15,6 +15,7 @@ guards (stop reasons, degradation once a candidate exists). All routing is condi
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -28,7 +29,8 @@ from langgraph.types import Send, interrupt
 from ..errors import BudgetExhausted, HookError, InvalidEdit, TimeLimitReached
 from ..llm import ChatRequest
 from ..models import EvidenceRef, MaterialDraft, MaterialRef, NewFile, Review, Source
-from ..util import canonical_json, now_iso
+from ..steplog import coded, collected, collecting, question_numbers, say
+from ..util import canonical_json, now_iso, schema_error
 from .context import Ctx, MissionDeps
 from .state import RESET, MissionState, initial_counters, outcome
 from .types import (
@@ -75,7 +77,8 @@ MAX_DETAILS = 12                 # phase.finished details: lines for the step lo
 DETAIL_CHARS = 240
 FALLBACK_WHY = {"planner_exhausted": "the planner ran out of turns or budget",
                 "planner_invalid_output": "the planner's replies were not valid tool calls",
-                "planner_no_progress": "the planner kept reading nothing new"}
+                "planner_no_progress": "the planner kept reading nothing new",
+                "plan_invalid": "the planner's plan still had problems after it was sent back"}
 K_FULL_TURNS = 4
 PROMPT_CHAR_CAP = 24000          # about 6,000 tokens (runtime §4.3)
 BRIEF_CHAR_CAP = 6000
@@ -95,6 +98,10 @@ def node(name: str, body: Body, *, guarded: bool = True) -> Callable[..., dict[s
     """
 
     def run(state: MissionState, runtime: Any) -> dict[str, Any]:
+        with collecting():
+            return _run(state, runtime)
+
+    def _run(state: MissionState, runtime: Any) -> dict[str, Any]:
         deps: MissionDeps = runtime.context
         if guarded and (update := _guard(name, state, deps)) is not None:
             return update
@@ -112,10 +119,18 @@ def node(name: str, body: Body, *, guarded: bool = True) -> Callable[..., dict[s
                       "route": "stop"}
         if ctx.refs:
             update["evidence_pool"] = ctx.refs
-        details = [str(d)[:DETAIL_CHARS] for d in update.pop("_details", None) or []][:MAX_DETAILS]
+        if codes := collected():           # warnings and problems are shown later, by another node
+            update["step_msgs"] = codes
+        raw = [str(d) for d in update.pop("_details", None) or []][:MAX_DETAILS]
+        details = [d[:DETAIL_CHARS] for d in raw]
         if not interruptible:
-            deps.emit("phase.finished", {"phase": name, "summary": update.get("_summary", ""),
-                                         **({"details": details} if details else {})})
+            summary = update.get("_summary", "")
+            msgs = [coded(d) for d in raw]
+            summary_msg = coded(summary)
+            deps.emit("phase.finished", {"phase": name, "summary": summary,
+                                         **({"summary_msg": summary_msg} if summary_msg else {}),
+                                         **({"details": details} if details else {}),
+                                         **({"details_msgs": msgs} if any(msgs) else {})})
         update.pop("_summary", None)
         return update
 
@@ -138,7 +153,7 @@ def _guard(name: str, state: dict[str, Any], deps: MissionDeps) -> dict[str, Any
         if name == "collect":     # its body saves what was written as a degraded draft
             return None
         if _has_candidate(state):
-            return {"degraded": True, "route": "save_draft", "warnings": _warn(state, TIME_WARNING)}
+            return {"degraded": True, "route": "save_draft", "warnings": _warn(state, say("warn.time_limit", TIME_WARNING))}
         return {"outcome": outcome("timeout", "the time limit was reached before a draft existed"), "route": "stop"}
     return None
 
@@ -146,19 +161,28 @@ def _guard(name: str, state: dict[str, Any], deps: MissionDeps) -> dict[str, Any
 def _budget_exhausted(state: dict[str, Any], exc: BudgetExhausted | None = None) -> dict[str, Any]:
     if isinstance(exc, TimeLimitReached):
         if _has_candidate(state):
-            return {"degraded": True, "route": "save_draft", "warnings": _warn(state, TIME_WARNING)}
+            return {"degraded": True, "route": "save_draft", "warnings": _warn(state, say("warn.time_limit", TIME_WARNING))}
         return {"outcome": outcome("timeout", "the time limit was reached before a draft existed"), "route": "stop"}
     if _has_candidate(state):
         return {"degraded": True, "route": "save_draft",
-                "warnings": _warn(state, "LLM call budget used up; later checks were skipped")}
+                "warnings": _warn(state, say("warn.budget", "LLM call budget used up; later checks were skipped"))}
     return {"outcome": outcome("budget_exhausted", "the LLM call budget cannot cover the work"), "route": "stop"}
 
 
 def _not_written(state: dict[str, Any], exc: BudgetExhausted) -> dict[str, Any]:
     """A write that ran out of time or calls: its targets get a problem, the other writes are kept."""
-    why = "time limit reached" if isinstance(exc, TimeLimitReached) else "LLM call budget used up"
+    timed_out = isinstance(exc, TimeLimitReached)
+    why = "time limit reached" if timed_out else "LLM call budget used up"
     targets = (state.get("_item") or {}).get("targets") or []
-    return {"write_problems": {t: [f"not written: {why}"] for t in targets}}
+    text = say("write.not_written_time" if timed_out else "write.not_written_budget", f"not written: {why}")
+    return {"write_problems": {t: [text] for t in targets}}
+
+
+def _msgs(state: dict[str, Any], texts: list[str]) -> list[dict[str, Any] | None] | None:
+    """The message codes of texts made by earlier nodes, for the UI; None when none has one."""
+    known = {**(state.get("step_msgs") or {}), **collected()}
+    out = [known.get(t) for t in texts]
+    return out if any(out) else None
 
 
 def _warn(state: dict[str, Any], message: str) -> list[str]:
@@ -236,7 +260,8 @@ def admit(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         ctx.log(f"admit: {type(exc).__name__}: {exc}", "error")
         return {"outcome": outcome("import_failed", "an input could not be imported or resolved", retryable),
                 "route": "stop"}
-    return {"inputs": frozen, "route": "intake", "_summary": f"{sum(map(len, frozen.values()))} inputs"}
+    n = sum(map(len, frozen.values()))
+    return {"inputs": frozen, "route": "intake", "_summary": say("admit.inputs", f"{n} inputs", n=n)}
 
 
 def intake(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
@@ -277,11 +302,17 @@ def input_request(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
 # plan loop
 # =============================================================================================
 
+
+def _offered_schema(ctx: Ctx) -> dict[str, Any]:
+    return ctx.hook("planner_schema", copy.deepcopy(ctx.deps.pack.plan_schema), ctx)
+
+
 def _control_specs(ctx: Ctx, plan_schema: dict[str, Any], allow_question: bool) -> list[dict[str, Any]]:
     specs = [
         {"type": "function", "function": {
+            # The plan is the arguments: under a "plan" key a small model often wrote a list of its own fields.
             "name": "finish_plan", "description": "Submit the plan. Cite only segment or item IDs that tools returned.",
-            "parameters": {"type": "object", "properties": {"plan": plan_schema}, "required": ["plan"]}}},
+            "parameters": plan_schema}},
         {"type": "function", "function": {
             "name": "abstain", "description": "Stop because the inputs are unsuitable; the message is shown to the teacher.",
             "parameters": {"type": "object", "properties": {
@@ -403,11 +434,21 @@ def _parse_calls(res: Any, native: bool) -> list[dict[str, Any]] | None:
     return [{"id": "c1", "name": obj["tool"], "args": obj.get("arguments", {})}]
 
 
+def _submitted_plan(args: dict[str, Any], plan_schema: dict[str, Any]) -> dict[str, Any] | None:
+    """``finish_plan``'s arguments are the plan; a plan wrapped in a ``plan`` key is accepted too."""
+    wrapped = args.get("plan")
+    if set(args) == {"plan"} and isinstance(wrapped, dict) and "plan" not in plan_schema.get("properties", {}):
+        return wrapped
+    return args or None
+
+
 def _fallback(state: dict[str, Any], ctx: Ctx, code: str) -> dict[str, Any]:
-    ctx.log(f"planner fallback: {code}")
+    ctx.log(say("note.fallback", f"planner fallback: {code}", reason=code))
     if ctx.manifest.planner.fallback == "scripted":
-        return {"fallback": code, "route": "scripted_plan", "_summary": f"fallback ({code})",
-                "_details": [FALLBACK_WHY.get(code, code) + "; the fixed-step plan takes over"]}
+        return {"fallback": code, "route": "scripted_plan",
+                "_summary": say("planner.fallback", f"fallback ({code})", reason=code),
+                "_details": [say("planner.fallback_why", FALLBACK_WHY.get(code, code) + "; the fixed-step plan takes over",
+                                 reason=code)]}
     return {"fallback": code, "outcome": outcome(code, "the planner could not produce a plan"), "route": "stop"}
 
 
@@ -424,7 +465,7 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             return _fallback(state, ctx, "planner_no_progress")
         c["forced_finish"] = 1
         notes.append("The last tool calls returned nothing new. Call finish_plan now.")
-    why = ["code ended the reading: the last calls returned nothing new"] if notes else []
+    why = [say("planner.reading_ended", "code ended the reading: the last calls returned nothing new")] if notes else []
     reserve = int(ctx.hook("estimate_write_calls", None, ctx)) + (1 if ctx.manifest.critic == "llm" else 0)
     used, limit = ctx.llm_used(), ctx.llm_limit()
     if used + 1 + reserve > limit:
@@ -432,20 +473,20 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     last = used + 2 + reserve > limit or lim["max_turns"] - c["planner_turns"] == 1
     if last:
         notes.append("Budget: this is your last turn. Call finish_plan now.")
-        why.append("last planner turn within the budget: only finish_plan or abstain offered")
+        why.append(say("planner.last_turn", "last planner turn within the budget: only finish_plan or abstain offered"))
 
     allow_question = c["questions"] < lim["max_questions"]
     if last or c["forced_finish"]:
         # Code ends the reading, not the model: only finish_plan and abstain are offered.
-        specs = _control_specs(ctx, ctx.deps.pack.plan_schema, False)
+        specs = _control_specs(ctx, _offered_schema(ctx), False)
     else:
         reads = ctx.executor({t for t in ctx.manifest.tools}).offered(("read",))
-        specs = [s.openai() for s in reads] + _control_specs(ctx, ctx.deps.pack.plan_schema, allow_question)
+        specs = [s.openai() for s in reads] + _control_specs(ctx, _offered_schema(ctx), allow_question)
     native = ctx.capabilities("planner").native_tools
     req = ChatRequest(messages=_planner_messages(state, ctx, specs, native, notes),
                       tools=specs if native else None, tool_choice="required" if native else None,
                       parallel_tool_calls=True if native else None,
-                      max_tokens=ctx.manifest.role("planner").max_tokens)
+                      max_tokens=int(ctx.hook("planner_max_tokens", ctx)))
     res = ctx.chat("planner", req)
     c["planner_turns"] += 1
     turns = list(state.get("turns") or [])
@@ -453,8 +494,21 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     if calls is None:
         c["invalid_outputs"] += 1
         turns.append({"invalid": True, "raw": (res.content or "")[:500], "error": (res.error or "")[:300] or None})
-        return {"counters": c, "turns": turns, "route": "planner", "_summary": "invalid output",
-                "_details": [*why, "the reply was not a valid tool call" + (f" ({res.error[:150]})" if res.error else "")]}
+        return {"counters": c, "turns": turns, "route": "planner", "_summary": say("planner.invalid", "invalid output"),
+                "_details": [*why, say("planner.not_a_call", "the reply was not a valid tool call"
+                                       + (f" ({res.error[:150]})" if res.error else ""))]}
+    # SC rejects a call to a tool it was not given; another provider may not
+    offered = {s["function"]["name"] for s in specs}
+    stray = list(dict.fromkeys(x["name"] for x in calls if x["name"] not in offered))
+    calls = [x for x in calls if x["name"] in offered]
+    if not calls:
+        c["invalid_outputs"] += 1
+        turns.append({"invalid": True, "raw": "", "error": f"{', '.join(stray)} is not offered in this turn"})
+        return {"counters": c, "turns": turns, "route": "planner", "_summary": say("planner.invalid", "invalid output"),
+                "_details": [*why, say("planner.not_offered", f"the reply called {', '.join(stray)}, which was not offered",
+                                       tools=stray)]}
+    if stray:
+        ctx.log(f"planner: dropped calls to tools not offered: {stray}")
     c["invalid_outputs"] = 0
 
     control = next((x for x in calls if x["name"] in CONTROL_TOOLS), None)
@@ -463,24 +517,27 @@ def planner(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         if dropped:
             ctx.log(f"planner: control tool {control['name']} wins; dropped {dropped}")
         name, args = control["name"], control["args"]
-        if name == "finish_plan" and isinstance(args.get("plan"), dict):
-            return {"counters": c, "turns": turns, "decision": {"kind": "finish_plan"}, "plan": args["plan"],
+        plan = _submitted_plan(args, ctx.deps.pack.plan_schema) if name == "finish_plan" else None
+        if plan is not None:
+            return {"counters": c, "turns": turns, "decision": {"kind": "finish_plan"}, "plan": plan,
                     "plan_source": "llm", "plan_version": int(state.get("plan_version") or 0) + 1,
-                    "plan_problems": [], "route": "check_plan", "_summary": "plan proposed",
-                    "_details": [*why, *_plan_lines(args["plan"], ctx)]}
+                    "plan_problems": [], "route": "check_plan", "_summary": say("planner.plan", "plan proposed"),
+                    "_details": [*why, *_plan_lines(plan, ctx)]}
         if name == "ask_teacher" and allow_question and args.get("question"):
             return {"counters": c, "turns": turns, "decision": {"kind": "ask_teacher", **args},
-                    "route": "ask_teacher", "_summary": "question for the teacher"}
+                    "route": "ask_teacher", "_summary": say("planner.ask", "question for the teacher")}
         if name == "abstain":
             msg = str(args.get("message") or args.get("reason_code") or "")[:500]
             return {"counters": c, "turns": turns, "decision": {"kind": "abstain", **args},
                     "outcome": outcome("abstained", msg), "route": "stop"}
         c["invalid_outputs"] += 1
         turns.append({"invalid": True, "raw": json.dumps(control, ensure_ascii=False)[:500]})
-        return {"counters": c, "turns": turns, "route": "planner", "_summary": "invalid control call"}
+        return {"counters": c, "turns": turns, "route": "planner",
+                "_summary": say("planner.invalid", "invalid control call")}
     turns.append({"calls": calls, "results": []})
     return {"counters": c, "turns": turns, "pending_calls": calls, "route": "tools",
-            "_summary": ", ".join(x["name"] for x in calls), "_details": why}
+            "_summary": say("planner.reads", ", ".join(x["name"] for x in calls), tools=[x["name"] for x in calls]),
+            "_details": why}
 
 
 def tools_node(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
@@ -539,35 +596,51 @@ def scripted_plan(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         raise HookError("hook scripted_plan must return a dict")
     source = "scripted_fallback" if state.get("fallback") else "scripted"
     return {"plan": plan, "plan_source": source, "plan_version": int(state.get("plan_version") or 0) + 1,
-            "plan_problems": [], "route": "check_plan", "_summary": source, "_details": _plan_lines(plan, ctx)}
+            "plan_problems": [], "route": "check_plan", "_summary": say(f"plan.{source}", source),
+            "_details": _plan_lines(plan, ctx)}
 
 
 def check_plan(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     plan = state.get("plan") or {}
-    problems = [f"plan {'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}"
+    teacher_edit = (state.get("review") or {}).get("action") == "edit"
+    tidied: list[str] = []
+    if state.get("plan_source") == "llm" and not teacher_edit and isinstance(plan, dict):
+        plan, notes = ctx.hook("normalize_plan", copy.deepcopy(plan), ctx)
+        tidied = [str(n) for n in notes]
+    out = _check_plan(state, ctx, plan, teacher_edit)
+    if tidied:
+        out = {**out, "plan": plan, "_details": [*tidied, *(out.get("_details") or [])]}
+    return out
+
+
+def _check_plan(state: dict[str, Any], ctx: Ctx, plan: Any, teacher_edit: bool) -> dict[str, Any]:
+    problems = [_prefixed("plan ", schema_error(e))
                 for e in jsonschema.Draft202012Validator(ctx.deps.pack.plan_schema).iter_errors(plan)][:10]
     if not problems:
         problems += [str(p) for p in ctx.hook("accept", plan, ctx)]
         pool = {EvidenceRef.model_validate(r).locator.key() for r in state.get("evidence_pool") or []}
         unknown = [e for e in dict.fromkeys(ctx.hook("cited", plan)) if e not in pool]
-        problems += [f"cites {e}, which no tool returned in this mission" for e in unknown]
+        problems += [say("check.uncited", f"cites {e}, which no tool returned in this mission") for e in unknown]
     c = dict(state["counters"])
-    teacher_edit = (state.get("review") or {}).get("action") == "edit"
     if not problems:
         m = ctx.manifest
         wants_review = m.review.plan_review == "required" or (
             m.review.plan_review == "optional" and state.get("review_plan"))
         nxt = "plan_review" if wants_review and not teacher_edit else ("dispatch" if m.writes else "collect")
         return {"plan_problems": [], "work_request": WorkRequest(reason="plan").model_dump(),
-                "review": None, "route": nxt, "_summary": "plan accepted"}
+                "review": None, "route": nxt, "_summary": say("check.accepted", "plan accepted")}
     if teacher_edit:
-        return {"plan_problems": problems, "route": "plan_review", "_summary": f"{len(problems)} problems",
-                "_details": problems}
+        return {"plan_problems": problems, "route": "plan_review",
+                "_summary": say("check.problems", f"{len(problems)} problems", n=len(problems)), "_details": problems}
     if state.get("plan_source") == "llm" and c["replans"] < state["limits"]["max_replans"]:
         c["replans"] += 1
-        return {"plan_problems": problems, "counters": c, "route": "planner", "_summary": f"{len(problems)} problems",
-                "_details": [*problems, "sent back to the planner to fix"]}
-    ctx.log("plan invalid: " + "; ".join(problems)[:400], "warning")
+        return {"plan_problems": problems, "counters": c, "route": "planner",
+                "_summary": say("check.problems", f"{len(problems)} problems", n=len(problems)),
+                "_details": [*problems, say("check.sent_back", "sent back to the planner to fix")]}
+    ctx.log(say("note.plan_invalid", "plan invalid: " + "; ".join(problems)[:400], n=len(problems)), "warning")
+    if state.get("plan_source") == "llm" and ctx.manifest.planner.fallback == "scripted":
+        fallback = _fallback(state, ctx, "plan_invalid")
+        return {**fallback, "plan_problems": [], "_details": [*problems, *fallback["_details"]]}
     return {"plan_problems": problems, "outcome": outcome("plan_invalid", "no valid plan could be made"),
             "route": "stop", "_details": problems}
 
@@ -578,6 +651,7 @@ def plan_review(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     value = interrupt({
         "kind": "plan_review", "prompt": {"zh-CN": "请确认计划", "en-US": "Review the plan"},
         "plan": state.get("plan"), "plan_version": state.get("plan_version"), "problems": state.get("plan_problems"),
+        "problems_msgs": _msgs(state, state.get("plan_problems") or []),
         "actions": ["approve", "edit", "redirect", "reject"],
         "payload_schema": {"edit": {"type": "object", "properties": {"plan": plan_schema}, "required": ["plan"]},
                            "redirect": comment},
@@ -593,7 +667,7 @@ def plan_review(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         return {"review": review, "plan": plan, "plan_version": int(state.get("plan_version") or 0) + 1,
                 "route": "check_plan"}
     if action == "redirect":
-        return {"review": review, "plan_problems": [f"Teacher: {review['comment']}"],
+        return {"review": review, "plan_problems": [say("plan.teacher", f"Teacher: {review['comment']}", comment=review["comment"])],
                 "route": "planner" if ctx.manifest.planner.kind == "llm" else "scripted_plan"}
     return {"review": review, "outcome": outcome("rejected", "the teacher rejected the plan"), "route": "stop"}
 
@@ -607,10 +681,13 @@ def dispatch(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     items = [ctx.checked(i, WorkItem, "work_items") for i in ctx.hook("work_items", state.get("plan") or {}, req, ctx)]
     if ctx.llm_used() + len(items) > ctx.llm_limit():
         return _budget_exhausted(state)
-    details = [f"{i.id}: {', '.join(i.targets)}" for i in items]
-    details += [f"{t}: {fb}" for t, fb in req.feedback.items()]          # why these are written again
+    details = [say("dispatch.batch", f"{i.id}: {', '.join(i.targets)}", n=k, questions=question_numbers(i.targets))
+               for k, i in enumerate(items, 1)]
+    details += [_question_line(t, fb) for t, fb in req.feedback.items()]          # why these are written again
     update: dict[str, Any] = {"work_items": [i.model_dump() for i in items], "route": "write",
-                              "_summary": f"{len(items)} work items ({req.reason})", "_details": details}
+                              "_summary": say(f"dispatch.{req.reason}", f"{len(items)} work items ({req.reason})",
+                                              n=len(items)),
+                              "_details": details}
     if req.reason in ("plan", "teacher_regenerate"):
         update["results"] = {RESET: True}
         update["write_problems"] = {RESET: True}
@@ -631,16 +708,34 @@ def collect(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     if late and not results:
         return _budget_exhausted(state, TimeLimitReached())
     cand = ctx.checked(ctx.hook("merge", results, ctx), Candidate, "merge")
-    update = {"candidate": cand.model_dump(mode="json"), "route": "validate", "_summary": f"{len(cand.targets)} targets"}
+    update = {"candidate": cand.model_dump(mode="json"), "route": "validate",
+              "_summary": say("collect.targets", f"{len(cand.targets)} targets", n=len(cand.targets))}
     if late:   # what was written becomes the draft; the targets not written are listed for the teacher
-        missing = [f"{t}: {'; '.join(p)}" for t, p in (state.get("write_problems") or {}).items() if p]
-        update.update(degraded=True, route="save_draft", warnings=[*_warn(state, TIME_WARNING), *missing],
-                      _summary=f"{len(cand.targets)} targets, time limit reached")
+        missing = [_question_line(t, "; ".join(p), p) for t, p in (state.get("write_problems") or {}).items() if p]
+        update.update(degraded=True, route="save_draft",
+                      warnings=[*_warn(state, say("warn.time_limit", TIME_WARNING)), *missing],
+                      _summary=say("collect.targets_late", f"{len(cand.targets)} targets, time limit reached",
+                                   n=len(cand.targets)))
     return update
 
 
 def _crit_lines(crit: Critique) -> list[str]:
-    return [f"{t}: {'; '.join(p)}" for t, p in crit.items.items()] + list(crit.general) + list(crit.warnings)
+    return [_question_line(t, "; ".join(p), p) for t, p in crit.items.items()] + list(crit.general) + list(crit.warnings)
+
+
+def _prefixed(prefix: str, text: str) -> str:
+    m = coded(text)
+    return say(m["code"], prefix + text, **m["values"]) if m else prefix + text
+
+
+def _question_line(target: str, text: str, parts: list[str] | None = None) -> str:
+    """``q2: problem`` for the step log, with each problem's own message code when it has one."""
+    problems = [{**(coded(p) or {}), "text": p} for p in (parts if parts is not None else [text])]
+    return say("question.problems", f"{target}: {text}", question=question_numbers([target])[0], problems=problems)
+
+
+def _rewrite_line(targets: list[str]) -> str:
+    return say("check.rewrite", f"rewrite {', '.join(sorted(targets))}", questions=question_numbers(sorted(targets)))
 
 
 def _plan_lines(plan: Any, ctx: Ctx) -> list[str]:
@@ -671,43 +766,44 @@ def validate(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     crit = ctx.checked(ctx.hook("validate", cand, ctx), Critique, "validate")
     written = {t: p for t, p in (state.get("write_problems") or {}).items() if p}
     crit = crit.merged(Critique(items=written))
-    update: dict[str, Any] = {"critique": crit.model_dump(), "_summary": "clean" if crit.clean() else
-                              f"{len(crit.items)} items with problems"}
+    update: dict[str, Any] = {"critique": crit.model_dump(), "_summary": say("validate.clean", "clean") if crit.clean()
+                              else say("validate.problems", f"{len(crit.items)} items with problems", n=len(crit.items))}
     c, lim = state["counters"], state["limits"]
     update["_details"] = _crit_lines(crit)
     if crit.items and c["rewrites"] < lim["max_rewrites"] and _afford_rewrite(ctx, list(crit.items)):
-        update["_details"].append(f"rewrite {', '.join(sorted(crit.items))}")
+        update["_details"].append(_rewrite_line(list(crit.items)))
         return {**update, **_rewrite(state, crit)}
     if crit.clean() and ctx.manifest.critic == "llm":
         if ctx.llm_left() >= 1:
             return {**update, "route": "critic"}
-        return {**update, "route": "save_draft", "warnings": _warn(state, "critic skipped: LLM call budget used up")}
+        return {**update, "route": "save_draft", "warnings": _warn(state, say("warn.critic_skipped", "critic skipped: LLM call budget used up"))}
     if crit.items:
-        update["_details"].append("no rewrite left: kept as warnings for the teacher")
+        update["_details"].append(say("check.no_rewrite_left", "no rewrite left: kept as warnings for the teacher"))
     warnings = list(state.get("warnings") or [])
-    warnings += [f"{t}: {'; '.join(p)}" for t, p in crit.items.items()] + crit.general + crit.warnings
+    warnings += [_question_line(t, "; ".join(p), p) for t, p in crit.items.items()] + crit.general + crit.warnings
     return {**update, "warnings": warnings, "route": "save_draft"}
 
 
 def critic(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     cand = Candidate.model_validate(state["candidate"])
     crit = ctx.checked(ctx.hook("critique", cand, ctx), Critique, "critique")
-    update: dict[str, Any] = {"critique": crit.model_dump(), "_summary": "passed" if crit.clean() else "problems",
+    update: dict[str, Any] = {"critique": crit.model_dump(),
+                              "_summary": say("critic.passed", "passed") if crit.clean() else say("critic.problems", "problems"),
                               "_details": _crit_lines(crit)}
     c, lim = state["counters"], state["limits"]
     if crit.clean():
         return {**update, "route": "save_draft", "warnings": list(state.get("warnings") or []) + crit.warnings}
     if crit.items and c["rewrites"] < lim["max_rewrites"] and _afford_rewrite(ctx, list(crit.items)):
-        update["_details"].append(f"rewrite {', '.join(sorted(crit.items))}")
+        update["_details"].append(_rewrite_line(list(crit.items)))
         return {**update, **_rewrite(state, crit)}
     if crit.general and ctx.manifest.planner.kind == "llm" and c["replans"] < lim["max_replans"]:
         c2 = dict(c)
         c2["replans"] += 1
-        update["_details"].append("sent back to the planner")
+        update["_details"].append(say("critic.replan", "sent back to the planner"))
         return {**update, "counters": c2, "plan_problems": crit.general, "route": "planner"}
-    update["_details"].append("no rewrite left: kept as warnings for the teacher")
+    update["_details"].append(say("check.no_rewrite_left", "no rewrite left: kept as warnings for the teacher"))
     warnings = list(state.get("warnings") or [])
-    warnings += [f"{t}: {'; '.join(p)}" for t, p in crit.items.items()] + crit.general + crit.warnings
+    warnings += [_question_line(t, "; ".join(p), p) for t, p in crit.items.items()] + crit.general + crit.warnings
     return {**update, "warnings": warnings, "route": "save_draft"}
 
 
@@ -732,7 +828,7 @@ def save_draft(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     if not previous or previous["version"] != mat.version:
         by = "teacher" if (state.get("review") or {}).get("action") == "edit" else "agent"
         ctx.deps.emit("artifact.version", {**ref, "by": by})
-    return {"artifact": ref, "degraded": False, "route": "output_review", "_summary": f"version {mat.version}"}
+    return {"artifact": ref, "degraded": False, "route": "output_review", "_summary": say("draft.version", f"version {mat.version}", n=mat.version)}
 
 
 def output_review(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
@@ -755,7 +851,10 @@ def output_review(state: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     value = interrupt({
         "kind": "output_review", "prompt": {"zh-CN": "请审阅草稿", "en-US": "Review the draft"},
         "artifact": art, "targets": cand.targets, "warnings": state.get("warnings") or [],
-        "edit_problems": state.get("edit_problems") or [], "actions": actions, "round": c["teacher_rounds"],
+        "warnings_msgs": _msgs(state, state.get("warnings") or []),
+        "edit_problems": state.get("edit_problems") or [],
+        "edit_problems_msgs": _msgs(state, state.get("edit_problems") or []), "actions": actions,
+        "round": c["teacher_rounds"],
         "rounds_note": None if rounds_left else {"zh-CN": "修改次数已用完：可以通过、自己修改或拒绝", "en-US": "No revision rounds left: approve, edit or reject"},
         "payload_schema": {"edit": edit, "revise": revise, "redirect": redirect},
     })
@@ -897,7 +996,8 @@ def build_graph(pack: Any, saver: Any) -> Any:
         add("ask_teacher", ask_teacher, ["planner", "stop"], guarded=False)
     if not llm_planner or m.planner.fallback == "scripted":
         add("scripted_plan", scripted_plan, ["check_plan", "stop", *late])
-    add("check_plan", check_plan, [*after_plan, *replan, "stop", *late])
+    add("check_plan", check_plan, [*after_plan, *replan, "stop", *late] +
+        (["scripted_plan"] if llm_planner and m.planner.fallback == "scripted" else []))
     if plan_review_on:
         add("plan_review", plan_review, sorted({*(["dispatch"] if m.writes else ["collect"]), "check_plan",
                                                 *redo_plan, "stop"}), guarded=False)

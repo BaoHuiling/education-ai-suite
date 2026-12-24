@@ -125,10 +125,13 @@ Import only from `edu_agents.pack_api` (see §10).
 | `intake(req, ctx)` | `intake` | `Start(work, goal)`: working state for later hooks | empty |
 | `ensure(ctx)` | `ensure` | `list[Need]`: missing inputs (see §5.2) | nothing missing |
 | `brief(ctx)` | `planner` | text that tells the LLM planner the task | params + goal |
+| `planner_max_tokens(ctx)` | `planner` | the planner's reply limit for this mission; size it to the largest valid plan, so a runaway reply stops early | `roles.planner.max_tokens` |
+| `planner_schema(schema, ctx)` | `planner` | the schema offered as `finish_plan`'s parameters, from a copy of the plan schema; narrow it to what this mission allows (the homework pack: no `"bank"` source without an item bank). Plans are still checked against the pack's plan schema | the plan schema |
 | `scripted_plan(ctx)` | `scripted_plan` | the plan (a dict) | runs each `scripted_steps` tool with no arguments |
+| `normalize_plan(plan, ctx)` | `check_plan`, first, for a plan the LLM planner submitted (not a teacher's edit) | `(plan, notes)`: the plan with mechanical slips fixed by code (the homework pack: citations reduced to IDs, item-bank slots without a bank, the slot count made equal to the question count, first with listed knowledge points no slot tests), and one step-log line per change | unchanged, no notes |
 | `accept(plan, ctx)` | `check_plan` | `list[str]`: problems with the plan | none |
 | `cited(plan)` | `check_plan` | the evidence IDs the plan cites | every string under an `evidence` key |
-| `describe_plan(plan, ctx)` | `planner`, `scripted_plan` | `list[str]`: one line per part of the plan for the step log (`phase.finished` details). IDs, types and times only, no class text | slot id, type, difficulty, number of citations |
+| `describe_plan(plan, ctx)` | `planner`, `scripted_plan` | `list[str]`: one line per part of the plan for the step log (`phase.finished` details). IDs, types and times only, no class text. Build each line with `say(code, text, **values)` so the reference UI can show it as a sentence in the teacher's language | slot id, type, difficulty, number of citations |
 | `estimate_write_calls(plan, ctx)` | `planner`, review | LLM calls the write stage will need (reserved in the budget) | 1 |
 | `work_items(plan, req, ctx)` | `dispatch` | `list[WorkItem]`: one per `write` call; each names its `targets` | one item for everything |
 | `write(item, ctx)` | `write` (in parallel) | `WorkResult(outputs={target: …}, problems={target: […]})` | empty output |
@@ -202,7 +205,7 @@ The plan is checked in three layers:
 
 What happens when the plan has problems:
 
-- A plan from the LLM planner goes back to the planner with the problems, at most `limits.max_replans` times, and then the mission stops with `plan_invalid`.
+- A plan from the LLM planner goes back to the planner with the problems, at most `limits.max_replans` times. After that the fixed-step plan takes over when `planner.fallback` is `scripted`; otherwise the mission stops with `plan_invalid`.
 - A plan the teacher edited goes back to the teacher with the problems.
 
 ### 5.4 The draft: `validate` and `critique`
@@ -221,6 +224,13 @@ How to split the work between the two hooks:
 - **`critique`** may call the model. It runs only when `validate` is clean and the budget has a call left.
 
 The homework critic is a blind solve: the model answers each question without the key, and code compares the answers.
+The questions test what the class taught, so their answers need not be in the class: the critic uses its own subject
+knowledge and the class segments only as a reference. For a short answer it judges the reference answer instead.
+Only a wrong key on an objective question is rewritten. A short answer judged wrong, or a rewrite that comes back
+unchanged, becomes a warning for the teacher. Each question is solved once per version, so after
+a rewrite only the rewritten questions are solved again. The writer and the critic see each cited segment together with
+what was said after it (up to 300 characters), because planners tend to cite the line where a point starts, such as
+a teacher's question, and the teaching follows it.
 
 ```python
 def validate(self, cand, ctx):
@@ -255,8 +265,8 @@ The planner and your hooks reach materials and the model through tools. List the
 
 | Tool | Kind | What it does |
 |---|---|---|
-| `session_get_topics` | read | lists the session's topics |
-| `session_get_summary` | read | reads the session summary |
+| `session_get_topics` | read | lists the session's topics; leave it out when your brief already lists them, or the model reads them twice |
+| `session_get_summary` | read | reads the session summary; leave it out when your brief already holds the summary |
 | `session_search_transcript` | read | searches the transcript |
 | `session_get_segments` | read | reads transcript segments |
 | `item_search` | read | searches approved items in the bank |
@@ -280,7 +290,7 @@ The planner sees `read` tools automatically; your hooks call any allowed tool wi
 
 - A leading licence comment (`<!-- … -->`) is removed before the model sees the prompt.
 - Lookup order: a locale pack's override first, then the pack's own prompt, then the core default.
-- The core provides `item_writer`, the prompt of `item_generate` and `item_revise`, so every agent that writes questions shares one engine and one prompt. Add `prompts/<locale>/item_writer.md` to your pack only if it really needs a different one.
+- The core provides `item_writer`, the prompt of `item_generate` and `item_revise`, so every agent that writes questions shares one engine and one prompt. The model sees each slot's evidence text but no evidence IDs, so it cannot write them into what students read; every item keeps the citations of its slot. Add `prompts/<locale>/item_writer.md` to your pack only if it really needs a different one.
 - `planner.md` is required when `planner.kind` is `llm`.
 - `critic.md` is required when `critic` is `llm`.
 

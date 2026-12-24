@@ -99,12 +99,15 @@ def test_broken_packs_are_listed_unavailable(backend: Callable[..., DryRun], tmp
     copy_pack(root, "badhooks", hooks="raise RuntimeError('boom')\n")
     copy_pack(root, "badprompt")
     (root / "badprompt" / "prompts" / "en-US" / "critic.md").unlink()
+    copy_pack(root, "badplan")
+    (root / "badplan" / "schemas" / "plan.json").write_text('{"type": "array"}', encoding="utf-8")
     dry = backend(packs_dir=root)
     agents = {a["id"]: a for a in dry.api("GET", "/agents").json()}
     assert agents["homework"]["available"] is True
     assert "no_such_tool does not exist" in agents["badtool"]["unavailable_reason"]
     assert "RuntimeError" in agents["badhooks"]["unavailable_reason"]
     assert "critic.md is missing" in agents["badprompt"]["unavailable_reason"]
+    assert "a plan is an object" in agents["badplan"]["unavailable_reason"]
     m = dry.wait(dry.start("homework", {"session": {"sc_session_id": "demo-math-7"}},
                            {"question_count": 2, "grade": 7})["id"])
     assert m["status"] == "waiting"
@@ -183,7 +186,7 @@ def test_scripted_pack_uses_the_same_template(backend: Callable[..., DryRun], tm
     root = tmp_path / "packs"
 
     def scripted(m: dict[str, Any]) -> None:
-        m["planner"] = {"kind": "scripted", "scripted_steps": ["session_get_topics", "session_get_segments"]}
+        m["planner"] = {"kind": "scripted", "scripted_steps": ["session_get_segments"]}
         m["review"] = {"plan_review": "off", "output_review": "required"}
         m["critic"] = "code"
 

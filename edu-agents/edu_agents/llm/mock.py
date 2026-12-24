@@ -102,27 +102,28 @@ class MockLLM:
             return None, {}
         if mode == "abstain":
             return "abstain", {"reason_code": "no_content", "message": "The session has too little teaching content."}
+        brief = next((_text(m) for m in req.messages if _text(m).startswith("BRIEF")), "")
+        topic_ids = re.findall(r"^\s+(t\d+) \[", brief, re.MULTILINE)
+        first_read = {"topic_ids": topic_ids} if topic_ids else {"from_s": 0, "to_s": 600}
         if mode == "loop":
-            return "session_get_topics", {}
-        if mode == "reread" and "session_get_topics" in offered:   # like Qwen3.5-9B: reads until reading is taken away
-            return "session_get_topics", {}
+            return "session_get_segments", first_read
+        if mode == "reread" and "session_get_segments" in offered:   # like Qwen3.5-9B: reads until reading is taken away
+            return "session_get_segments", first_read
         if mode == "by_topic" and rounds == 0:
             return "session_get_segments", {"topic_ids": ["t1", "t2"]}
         if mode == "ask" and not asked and "ask_teacher" in offered:
             return "ask_teacher", {"question": {"zh-CN": "作业更侧重哪个主题？", "en-US": "Which topic should the homework focus on?"},
                                    "options": ["topic 1", "topic 2"], "why": "two topics of equal length"}
-        if rounds == 0 and "session_get_topics" in offered:
-            return "session_get_topics", {}
+        if rounds == 0 and "session_get_segments" in offered:
+            return "session_get_segments", first_read
         seen = list(dict.fromkeys(SEG.findall(_tool_text(req))))
-        if rounds == 1 and "session_get_segments" in offered and seen:
-            return "session_get_segments", {"seg_ids": seen[::max(1, len(seen) // 8)][:8]}   # across the class
-        if mode == "bank" and rounds == 2 and "item_search" in offered:
+        if mode == "bank" and rounds == 1 and "item_search" in offered:
             return "item_search", {"k": 5}
         plan = self._make_plan(text, seen, mode)
         bank_ids = re.findall(r"\bmat_[0-9A-Z]+", _tool_text(req))
         if mode == "bank" and bank_ids:   # reuse the first bank item for q1
             plan["slots"][0].update(source="bank", bank_item_id=bank_ids[0], evidence=[bank_ids[0]])
-        return "finish_plan", {"plan": plan}
+        return "finish_plan", plan
 
     @staticmethod
     def _make_plan(text: str, seen: list[str], mode: str) -> dict[str, Any]:
@@ -141,7 +142,7 @@ class MockLLM:
                 "difficulty": "basic" if i % 2 == 0 else "medium", "source": "generate", "bank_item_id": None,
                 "evidence": cited, "intent": f"check point {i + 1} of the lesson",
             })
-        return {"slots": slots, "notes": "mock plan"}
+        return {"lesson_knowledge_points": [s["knowledge_point"] for s in slots], "slots": slots, "notes": "mock plan"}
 
     # --- writer ------------------------------------------------------------------------------
     def _writer(self, req: ChatRequest) -> dict[str, Any]:
@@ -168,7 +169,6 @@ class MockLLM:
                 "stem": stem,
                 "options": options, "answer": answer, "explanation": "Follows from the worked example.",
                 "knowledge_point": slot.get("knowledge_point", ""), "difficulty": slot.get("difficulty", "basic"),
-                "evidence": slot.get("evidence", []),
             })
         return {"items": items}
 
@@ -186,8 +186,8 @@ class MockLLM:
                      "fill_blank": "14"}.get(it.get("type", ""), "")
             if mode == "disagree_first" and first and it.get("slot_id") == "q1":
                 guess = "A"
-            out.append({"slot_id": it.get("slot_id"), "answer": guess, "ambiguous": False,
-                        "answerable": True, "note": ""})
+            out.append({"slot_id": it.get("slot_id"), "note": "",
+                        **({"correct": True} if "reference_answer" in it else {"answer": guess})})
         return {"items": out}
 
 

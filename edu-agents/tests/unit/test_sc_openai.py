@@ -14,7 +14,9 @@ import time
 from typing import Any
 
 import httpx
+import jsonschema
 import pytest
+from pydantic import ValidationError
 
 from edu_agents.config import LLMProfile
 from edu_agents.errors import InfrastructureError, TimeLimitReached
@@ -22,6 +24,8 @@ from edu_agents.llm import ChatRequest, SerializedProvider
 from edu_agents.llm.mock import MockLLM
 from edu_agents.llm.sc_openai import SCOpenAIProvider, flatten, sc_schema
 from edu_agents.testing import DryRun
+from edu_agents.tools.builtin import SegmentsArgs
+from edu_agents.util import schema_error
 
 SESSION = {"session": {"sc_session_id": "demo-math-7"}}
 
@@ -238,16 +242,25 @@ SC_KEYS = {"type", "properties", "required", "items", "enum", "const", "addition
            "title", "description", "default", "examples", "format", "$comment", "deprecated"}
 
 
-def unsupported_keywords(schema: Any) -> set[str]:
+LIMITS = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength",
+          "minItems", "maxItems", "uniqueItems"}
+
+
+def keywords(schema: Any) -> set[str]:
+    """Every keyword used in ``schema`` and its subschemas."""
     if not isinstance(schema, dict):
         return set()
-    bad = set(schema) - SC_KEYS
+    found = set(schema)
     subs = list((schema.get("properties") or {}).values())
     subs += [schema[k] for k in ("items", "additionalProperties") if isinstance(schema.get(k), dict)]
     subs += [s for k in ("anyOf", "oneOf", "allOf") for s in schema.get(k) or []]
     for s in subs:
-        bad |= unsupported_keywords(s)
-    return bad
+        found |= keywords(s)
+    return found
+
+
+def unsupported_keywords(schema: Any) -> set[str]:
+    return keywords(schema) - SC_KEYS
 
 
 def test_tool_schemas_are_sent_in_the_subset_sc_accepts() -> None:
@@ -266,6 +279,22 @@ def test_tool_schemas_are_sent_in_the_subset_sc_accepts() -> None:
     assert root["properties"]["next"] == {}      # a recursive reference stops at the first repeat
 
 
+def test_limits_reach_sc_as_a_hint_and_are_checked_here() -> None:
+    """SC would fail the whole reply without naming the limit; the executor's check names it."""
+    out = sc_schema(SegmentsArgs.model_json_schema())
+    assert not keywords(out) & LIMITS
+    assert out["properties"]["seg_ids"]["anyOf"][0] == {"type": "array", "items": {"type": "string"},
+                                                        "description": "At most 40 items"}
+    assert out["properties"]["from_s"]["anyOf"][0] == {"type": "number", "description": "At least 0"}
+    assert sc_schema({"type": "string", "maxLength": 5, "pattern": "^a", "description": "x"}) == {
+        "type": "string", "description": "x (At most 5 characters; Must match the regular expression ^a)"}
+    with pytest.raises(ValidationError, match="at most 40 items"):
+        SegmentsArgs.model_validate({"seg_ids": [f"s{i:04d}" for i in range(41)]})
+    plan = {"type": "object", "properties": {"evidence": {"type": "array", "maxItems": 8}}}
+    errors = jsonschema.Draft202012Validator(plan).iter_errors({"evidence": [f"s{i}" for i in range(12)]})
+    assert [schema_error(e) for e in errors] == ["evidence: at most 8 items, not 12"]
+
+
 def test_the_planner_tools_reach_sc_without_unsupported_keywords() -> None:
     sc = FakeSC()
     with DryRun() as dry:
@@ -276,6 +305,7 @@ def test_the_planner_tools_reach_sc_without_unsupported_keywords() -> None:
     planner = [b for b in sc.requests if b.get("tools")]
     assert planner and all(not unsupported_keywords(t["function"]["parameters"])
                            for b in planner for t in b["tools"])
+    assert not any(keywords(t["function"]["parameters"]) & LIMITS for b in planner for t in b["tools"])
 
 
 class FakeSC:

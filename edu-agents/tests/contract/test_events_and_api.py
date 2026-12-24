@@ -70,7 +70,7 @@ def test_events_carry_no_tool_arguments(dry: DryRun) -> None:
     page = dry.api("GET", f"/missions/{m['id']}/events", headers={"Accept": "application/json"}).json()["events"]
     for e in page:
         if e["type"] == "tool.called":
-            assert set(e["data"]) == {"tool", "call_id", "args_digest", "display"}
+            assert set(e["data"]) <= {"tool", "call_id", "args_digest", "display", "display_msg"}
         assert "鸡兔" not in json.dumps(e["data"], ensure_ascii=False)   # no transcript text in the log
 
 
@@ -79,13 +79,18 @@ def test_the_step_log_shows_what_the_agent_decided(dry: DryRun) -> None:
     m = draft(dry)
     page = dry.api("GET", f"/missions/{m['id']}/events", headers={"Accept": "application/json"}).json()["events"]
     shown = {e["data"]["tool"]: e["data"]["display"] for e in page if e["type"] == "tool.called"}
-    assert shown["session_get_topics"] == "all topics"
-    assert shown["session_get_segments"].startswith("segments s0001")
+    assert shown["session_get_segments"] == "topics t1, t2"
     writes = sorted(e["data"]["display"] for e in page if e["type"] == "tool.called" and e["data"]["tool"] == "item_generate")
     assert [w.split(" from ")[0] for w in writes] == ["write q1, q2", "write q3, q4"]     # written in parallel
     details = {e["data"]["phase"]: e["data"].get("details", []) for e in page if e["type"] == "phase.finished"}
     assert details["planner"][0].startswith("q1: single_choice, basic, t1 00:")      # where each question comes from
     assert any(d.startswith("w1-q1-q2: q1, q2") for d in details["dispatch"])
+    # the reference UI shows codes and values as sentences in the teacher's language
+    msgs = {e["data"]["phase"]: e["data"].get("details_msgs", []) for e in page if e["type"] == "phase.finished"}
+    assert {"code": "dispatch.batch", "values": {"n": 1, "questions": [1, 2]}} in msgs["dispatch"]
+    assert msgs["planner"][0]["code"] == "plan.slot" and msgs["planner"][0]["values"]["question"] == 1
+    calls = [e["data"] for e in page if e["type"] == "tool.called" and e["data"]["tool"] == "item_generate"]
+    assert all(c["display_msg"]["code"] == "show.generate" for c in calls)
 
 
 # --- OpenAPI document ---------------------------------------------------------------------------
@@ -119,6 +124,7 @@ def test_exports(dry: DryRun) -> None:
     text = dry.api("GET", f"/exports/{md['export_id']}/file").text
     assert "参考答案" in text and "[q1 v1]" in text
     assert re.search(r"课堂出处: \d\d:\d\d-\d\d:\d\d", text), text
+    assert "知识点: kp-1" in text
     js = dry.api("POST", f"/artifacts/{art}/exports", json={"format": "json", "version": 1}).json()
     assert len(json.loads(dry.api("GET", f"/exports/{js['export_id']}/file").text)["items"]) == 4
     dx = dry.api("POST", f"/artifacts/{art}/exports", json={"format": "docx"}).json()
@@ -129,6 +135,7 @@ def test_exports(dry: DryRun) -> None:
     paras = [p.text for p in docx.Document(io.BytesIO(resp.content)).paragraphs]
     assert "参考答案" in paras and any(p.startswith("1. (") for p in paras), paras
     assert any(re.fullmatch(r"课堂出处: \d\d:\d\d-\d\d:\d\d.*", p) for p in paras), paras
+    assert "知识点: kp-1" in paras, paras
     bad = dry.api("POST", f"/artifacts/{art}/exports", json={"format": "pptx"})
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "unsupported_format"
 

@@ -9,8 +9,9 @@ from typing import Any
 
 import pytest
 
+from edu_agents.runtime.graph import _submitted_plan
 from edu_agents.testing import DryRun
-from edu_agents.tools.builtin import _sample_runs
+from edu_agents.tools.builtin import READ_CHARS, _read_topics, _sample_runs
 
 pytestmark = pytest.mark.contract
 
@@ -44,7 +45,7 @@ def test_happy_path_reaches_review_then_completes(dry: DryRun) -> None:
     assert itr["actions"] == ["approve", "edit", "revise", "regenerate", "redirect", "reject"]
     assert itr["targets"] == ["q1", "q2", "q3", "q4"]
     assert m["plan_source"] == "llm" and m["round"] == 0
-    assert m["budget"]["llm_calls"] == {"used": 6, "limit": 16}       # 3 planner + 2 writes + 1 critic
+    assert m["budget"]["llm_calls"] == {"used": 5, "limit": 16}       # 2 planner + 2 writes + 1 critic
     assert m["inputs"]["session"][0]["sha256"].startswith("sha256:")
 
     art = artifact(dry, m)
@@ -119,6 +120,7 @@ def test_teacher_edit_becomes_the_next_version_without_a_model_call(dry: DryRun)
     got = {i["slot_id"]: i for i in art["content"]["items"]}
     assert got["q2"]["stem"] == "老师改过的题干" and got["q2"]["teacher_edited"] is True
     assert "teacher_edited" not in got["q1"] and got["q1"]["evidence"] == items[0]["evidence"]
+    assert got["q2"]["excerpts"] == items[1]["excerpts"]          # the class text stays with an edited question
     page = dry.api("GET", f"/missions/{m['id']}/events", headers={"Accept": "application/json"}).json()["events"]
     assert [e["data"]["by"] for e in page if e["type"] == "artifact.version"] == ["agent", "teacher"]
     assert dry.resume(m, "approve").status_code == 202
@@ -282,6 +284,23 @@ def test_planner_failure_falls_back_to_the_scripted_plan(backend: Callable[..., 
     assert len(artifact(dry, m)["content"]["items"]) == 4
 
 
+def test_a_call_to_a_tool_not_offered_is_not_run(backend: Callable[..., DryRun]) -> None:
+    dry = backend(behaviour={"planner": "loop"})      # keeps reading after only finish_plan and abstain are offered
+    m = draft(dry)
+    evs = events(dry, m["id"])
+    reads = [e for e in evs if e["type"] == "tool.called" and e["data"]["display"].startswith("topics")]
+    assert len(reads) == 3                             # the read on the last turn was not run
+    details = [d for e in evs if e["type"] == "phase.finished" for d in e["data"].get("details", [])]
+    assert "the reply called session_get_segments, which was not offered" in details
+
+
+def test_the_planner_reply_limit_grows_with_the_question_count(dry: DryRun) -> None:
+    draft(dry, params={"question_count": 2, "grade": 7})
+    draft(dry, params={"question_count": 10, "grade": 7})
+    limits = {c.max_tokens for c in dry.mock.calls if c.caller.endswith("/planner")}
+    assert limits == {100 + 200 * 2, 100 + 200 * 10}
+
+
 def test_planner_abstains(backend: Callable[..., DryRun]) -> None:
     dry = backend(behaviour={"planner": "abstain"})
     m = draft(dry)
@@ -289,12 +308,21 @@ def test_planner_abstains(backend: Callable[..., DryRun]) -> None:
     assert "too little" in m["outcome"]["message"]
 
 
-def test_invented_citations_are_rejected(backend: Callable[..., DryRun]) -> None:
+def test_invented_citations_are_sent_back_then_the_fixed_step_plan_takes_over(backend: Callable[..., DryRun]) -> None:
     dry = backend(behaviour={"planner": "invent"})
     m = draft(dry)
-    assert m["status"] == "failed" and m["outcome"]["code"] == "plan_invalid"
+    assert m["status"] == "waiting" and m["plan_source"] == "scripted_fallback"
     planner_calls = [c for c in dry.mock.calls if c.caller.endswith("/planner")]
     assert "cites s9999, which no tool returned" in planner_calls[-1].messages[-1]["content"]   # one replan
+    assert any("plan_invalid" in e["data"]["message"] for e in events(dry, m["id"]) if e["type"] == "log")
+
+
+def test_an_invalid_plan_stops_the_mission_without_a_fallback(backend: Callable[..., DryRun], tmp_path: Any) -> None:
+    dry = backend(behaviour={"planner": "invent"},
+                  packs_dir=pack_variant(tmp_path, {"planner": {"kind": "llm", "fallback": "none",
+                                                                "scripted_steps": ["session_get_segments"]}}))
+    m = draft(dry)
+    assert m["status"] == "failed" and m["outcome"]["code"] == "plan_invalid"
 
 
 def test_code_ends_the_reading_when_the_planner_makes_no_progress(backend: Callable[..., DryRun]) -> None:
@@ -321,6 +349,41 @@ def test_a_long_topic_is_sampled_across_its_span() -> None:
     got = _sample_runs(ids, 24)
     assert len(got) == 24 and got[:4] == ids[:4] and got[-4:] == ids[-4:]
     assert _sample_runs(ids[:10], 24) == ids[:10]
+    assert _sample_runs(ids, 2) == ids[:2] and _sample_runs(ids, 1) == ids[:1]
+
+
+def test_the_plan_is_the_arguments_of_finish_plan(dry: DryRun) -> None:
+    draft(dry)
+    spec = next(t for t in dry.mock.calls[0].tools if t["function"]["name"] == "finish_plan")["function"]
+    assert "slots" in spec["parameters"]["properties"]          # a "plan" wrapper made the model write a list
+    schema = dry.services.packs.get("homework").plan_schema
+    plan = {"slots": [{"id": "q1"}]}
+    assert _submitted_plan(plan, schema) == plan and _submitted_plan({"plan": plan}, schema) == plan
+    assert _submitted_plan({}, schema) is None
+
+
+def test_many_topics_share_the_read_budget() -> None:
+    """SC gives a 20-minute class 15 topics, some inside others; Chinese segments are short."""
+    segs = {f"s{i:04d}": {"seg_id": f"s{i:04d}", "start_s": i * 2.5, "end_s": i * 2.5 + 2, "role": "teacher",
+                          "text": "影子是怎么产生的呢同学们"} for i in range(1, 400)}
+    ids = list(segs)
+
+    def topic(n: int, a: int, b: int) -> dict[str, Any]:
+        return {"topic_id": f"t{n}", "start_s": a * 2.5, "end_s": b * 2.5, "title": f"topic {n}", "seg_ids": ids[a:b]}
+    topics = [topic(1, 0, 33), topic(2, 15, 29)] + [topic(n, 33 + 30 * (n - 3), 63 + 30 * (n - 3)) for n in range(3, 15)]
+    topics.append(topic(15, 393, 395))
+    lines, picked, sampled = _read_topics(topics, segs)
+    assert sampled and sum(len(x) + 1 for x in lines) <= READ_CHARS
+    heads = [i for i, x in enumerate(lines) if x.startswith("t")]
+    assert [lines[i].split(" ")[0] for i in heads] == [t["topic_id"] for t in topics]
+    assert all(b - a > 1 for a, b in zip(heads, heads[1:] + [len(lines)], strict=True))     # every topic shows some
+    assert len(picked) == len(set(picked))                                       # an overlap is shown once
+    assert {x.split(" ")[0] for x in lines[heads[1] + 1:heads[2]]} <= set(ids[15:29])   # under the narrower topic
+    assert set(ids[393:395]) <= set(picked)                                      # a short topic is read whole
+    shown = [b - a - 1 for a, b in zip(heads, heads[1:] + [len(lines)], strict=True)]
+    assert shown[2] > shown[1] > shown[14]                                       # room goes by length
+    alone, _, sampled = _read_topics([topics[2]], segs)
+    assert not sampled and len(alone) == 31                                      # one topic alone: all of it
 
 
 def test_planner_without_fallback_stops(backend: Callable[..., DryRun], tmp_path: Any) -> None:
@@ -378,7 +441,7 @@ def test_time_limit_during_writes_keeps_what_was_written(backend: Callable[..., 
     missing = [w for w in warnings if "not written: time limit reached" in w]
     written = artifact(dry, m)["content"]["items"]
     assert len(written) >= 2 and len(missing) >= 2 and len(written) + len(missing) == 6
-    assert m["budget"]["llm_calls"]["used"] == 3 + len(written) // 2       # skipped calls are not counted
+    assert m["budget"]["llm_calls"]["used"] == 2 + len(written) // 2       # skipped calls are not counted
     assert m["interrupt"]["targets"] == [f"q{i}" for i in range(1, 7)]      # the missing ones can be revised
 
 
@@ -403,7 +466,7 @@ def test_retry_after_an_infrastructure_failure(backend: Callable[..., DryRun]) -
     m = dry.wait(m["id"])
     assert m["status"] == "waiting" and m["interrupt"]["kind"] == "output_review"
     planner_calls = [c for c in dry.mock.calls if c.caller.endswith("/planner")]
-    assert len(planner_calls) == 3                            # the planner turns were not paid twice
+    assert len(planner_calls) == 2                            # the planner turns were not paid twice
 
 
 def test_retry_is_refused_when_not_retryable(backend: Callable[..., DryRun]) -> None:

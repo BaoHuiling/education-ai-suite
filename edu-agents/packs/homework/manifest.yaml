@@ -13,12 +13,12 @@ inputs:
   - {name: bank, type: core.item, required: false, multiple: true, select: query}
 params_schema: schemas/params.json      # question_count 1-10, question_types, difficulty, subject, grade
 plan_schema: schemas/plan.json
-tools: [session_get_topics, session_get_summary, session_search_transcript, session_get_segments,
-        item_search, item_generate, item_revise, assessment_validate]
+tools: [session_search_transcript, session_get_segments, item_search, item_generate, item_revise,
+        assessment_validate]
 planner:
   kind: llm
   fallback: scripted                    # used when the LLM planner fails (runtime §7.4)
-  scripted_steps: [session_get_topics, session_get_segments]
+  scripted_steps: [session_get_segments]
 writes: true
 critic: llm                             # blind solve (runtime §10.3)
 roles:

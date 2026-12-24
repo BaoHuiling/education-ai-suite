@@ -15,8 +15,9 @@ TYPE_LABEL = {
               "fill_blank": "Fill in the blank", "short_answer": "Short answer"},
 }
 TEXT = {
-    "zh-CN": {"answers": "参考答案", "explanation": "解析", "evidence": "课堂出处"},
-    "en-US": {"answers": "Answer key", "explanation": "Explanation", "evidence": "From the class"},
+    "zh-CN": {"answers": "参考答案", "knowledge_point": "知识点", "explanation": "解析", "evidence": "课堂出处"},
+    "en-US": {"answers": "Answer key", "knowledge_point": "Knowledge point", "explanation": "Explanation",
+              "evidence": "From the class"},
 }
 
 
@@ -58,6 +59,8 @@ def to_markdown(content: dict[str, Any], artifact: dict[str, Any], locale: str) 
     out += [f"## {TEXT[loc]['answers']}", ""]
     for n, it in enumerate(items, 1):
         out.append(f"{n}. {it['answer']}")
+        if it.get("knowledge_point"):
+            out.append(f"   {TEXT[loc]['knowledge_point']}: {it['knowledge_point']}")
         if it.get("explanation"):
             out.append(f"   {TEXT[loc]['explanation']}: {it['explanation']}")
         if it.get("evidence"):
@@ -78,6 +81,8 @@ def to_docx(content: dict[str, Any], artifact: dict[str, Any], locale: str) -> t
     doc.heading(TEXT[loc]["answers"], level=1)
     for n, it in enumerate(items, 1):
         doc.paragraph(str(it["answer"]), lead=f"{n}.")
+        if it.get("knowledge_point"):
+            doc.paragraph(it["knowledge_point"], lead=f"{TEXT[loc]['knowledge_point']}:", indent=True)
         if it.get("explanation"):
             doc.paragraph(it["explanation"], lead=f"{TEXT[loc]['explanation']}:", indent=True)
         if it.get("evidence"):

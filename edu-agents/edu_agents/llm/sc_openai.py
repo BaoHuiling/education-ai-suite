@@ -97,10 +97,18 @@ SC_SCHEMA_KEYS = frozenset({
     "title", "description", "default", "examples", "format", "$comment", "deprecated",
 })
 _SUBSCHEMA_LISTS = ("anyOf", "oneOf", "allOf")
+# SC rejects the whole reply on a broken limit, naming none for an optional field ("matches none of anyOf"),
+# so the model repeats the call. Limits become a hint; edu-agents checks them and names the one broken.
+_LIMIT_HINTS = {
+    "minimum": "At least {}", "maximum": "At most {}", "exclusiveMinimum": "More than {}",
+    "exclusiveMaximum": "Less than {}", "minLength": "At least {} characters", "maxLength": "At most {} characters",
+    "minItems": "At least {} items", "maxItems": "At most {} items", "uniqueItems": "No repeated items",
+}
 
 
 def sc_schema(schema: Any, defs: dict[str, Any] | None = None, seen: tuple[str, ...] = ()) -> Any:
-    """``schema`` in the subset SC accepts: ``$ref`` inlined, unsupported keywords dropped.
+    """``schema`` in the subset SC accepts: ``$ref`` inlined, unsupported keywords dropped, limits and
+    ``pattern`` turned into a hint in the description.
 
     A recursive reference becomes ``{}`` (any value), since SC cannot express it.
     """
@@ -124,11 +132,14 @@ def sc_schema(schema: Any, defs: dict[str, Any] | None = None, seen: tuple[str, 
             out[key] = sc_schema(value, defs, seen)
         elif key in _SUBSCHEMA_LISTS and isinstance(value, list):
             out[key] = [sc_schema(v, defs, seen) for v in value]
-        elif key in SC_SCHEMA_KEYS:
+        elif key in SC_SCHEMA_KEYS and key not in _LIMIT_HINTS:
             out[key] = value
+    hints = [_LIMIT_HINTS[k].format(v) for k, v in schema.items() if k in _LIMIT_HINTS and v is not False]
     pattern = schema.get("pattern")
     if isinstance(pattern, str):
-        hint = f"Must match the regular expression {pattern}"
+        hints.append(f"Must match the regular expression {pattern}")
+    if hints:
+        hint = "; ".join(hints)
         out["description"] = f"{out['description']} ({hint})" if out.get("description") else hint
     return out
 

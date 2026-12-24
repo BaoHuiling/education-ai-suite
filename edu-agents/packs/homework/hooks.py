@@ -4,9 +4,12 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import math
 import re
+import unicodedata
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -27,15 +30,22 @@ from edu_agents.pack_api import (
     WorkRequest,
     WorkResult,
     parse_json,
+    question_numbers,
+    say,
 )
 
 SESSION = "sc.session"
 OBJECTIVE = ("single_choice", "multiple_choice", "true_false", "fill_blank")
 BATCH = 2                       # slots per write call (runtime §10.2; tuned in M2)
+PLAN_TOKENS_PER_SLOT = 200      # captured plans: ~60 tokens per slot + ~8 per cited id, up to 16 ids
 PER_TOPIC = 3                   # at most this many generated questions per topic (coverage)
 SAME_PASSAGE = 0.5              # cited passages this similar are the same content said twice (live calibration)
 SAME_STEM = 0.6                 # question stems this similar are the same question (live calibration)
 MIN_SHINGLES = 8                # shorter texts give noisy scores and are not compared
+KP_WIDTH = 60                   # a knowledge point is a short phrase: 30 Chinese characters or 60 Latin ones
+SUMMARY_CHARS = 1900            # the class summary in the brief, as session_get_summary returns it
+BRIEF_CHARS = 6000              # the runtime keeps this much of the brief; the summary gets what the rest leaves
+WINDOW_CHARS = 300              # speech after a cited line the writer and critic also see: planners cite where a point starts
 EDITABLE = ("type", "stem", "options", "answer", "explanation", "knowledge_point", "difficulty")
 
 
@@ -56,7 +66,17 @@ class EditedItem(BaseModel):
 MSG = {
     "no_transcript": {"zh-CN": "这节课没有可用的转写内容，无法出题。", "en-US": "The session has no usable transcript."},
     "grade": {"zh-CN": "请填写年级（1-12）", "en-US": "Enter the grade (1-12)"},
+    "unsure": {"zh-CN": "第 {n} 题：AI 生成的答案可能不准确，请核对。",
+               "en-US": "Question {n}: the AI-generated answer may be inaccurate; please check it."},
 }
+
+
+def _msg(name: str, locale: str) -> str:
+    return MSG[name].get(locale) or MSG[name]["en-US"]
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def _fmt(s: float) -> str:
@@ -85,6 +105,38 @@ class HomeworkHooks(DefaultHooks):
         m = self._session(ctx)
         return ctx.read_derived(m.ref(), "segments") if m and "segments" in m.derived else []
 
+    def _topics(self, ctx: Ctx) -> list[dict[str, Any]]:
+        m = self._session(ctx)
+        return (ctx.read_derived(m.ref(), "topics") if m and "topics" in m.derived else None) or []
+
+    def _evidence(self, ids: list[str], ctx: Ctx) -> list[dict[str, Any]]:
+        """The cited segments in class order, each with what was said after it up to WINDOW_CHARS,
+        the next cited segment or the start of another topic."""
+        segs = self._segments(ctx)
+        of = {sid: t["topic_id"] for t in self._topics(ctx) for sid in t.get("seg_ids", [])}
+        cited = set(ids)
+        out = []
+        for i, s in enumerate(segs):
+            if s["seg_id"] not in cited:
+                continue
+            parts, added, end = [s["text"]], 0, s["end_s"]
+            for nxt in segs[i + 1:]:
+                topic = of.get(nxt["seg_id"])
+                if added >= WINDOW_CHARS or nxt["seg_id"] in cited or (topic and topic != of.get(s["seg_id"])):
+                    break
+                parts.append(nxt["text"])
+                added += len(nxt["text"])
+                end = nxt["end_s"]
+            out.append({**s, "text": " ".join(parts), "end_s": end})
+        return out
+
+    def _summary(self, ctx: Ctx, room: int = SUMMARY_CHARS) -> str:
+        m = self._session(ctx)
+        if m is None or m.file("summary") is None or room <= 0:
+            return ""
+        text = ctx.read_file(m.ref(), "summary").decode("utf-8", "replace").strip()
+        return text if len(text) <= room else text[:room] + "…"
+
     def _grade(self, ctx: Ctx) -> int | None:
         m = self._session(ctx)
         return ctx.params.get("grade") or ctx.answers.get("grade") or (m.fields.get("grade") if m else None)
@@ -102,48 +154,178 @@ class HomeworkHooks(DefaultHooks):
 
     def brief(self, ctx: Ctx) -> str:
         m = self._session(ctx)
-        topics = ctx.read_derived(m.ref(), "topics") if "topics" in m.derived else []
-        lines = [f"session: {m.title}", f"duration: {_fmt(m.fields.get('duration_s', 0))}",
-                 f"spoken language: {m.fields.get('language', 'unknown')}", f"grade: {self._grade(ctx)}"]
+        topics = self._topics(ctx)
+        head = [f"session: {m.title}", f"duration: {_fmt(m.fields.get('duration_s', 0))}",
+                f"spoken language: {m.fields.get('language', 'unknown')}", f"grade: {self._grade(ctx)}"]
         if ctx.params.get("subject"):
-            lines.append(f"subject: {ctx.params['subject']}")
-        lines.append("topics:" if topics else "topics: (none; search the transcript)")
-        lines += [f"  {t['topic_id']} [{_fmt(t['start_s'])}-{_fmt(t['end_s'])}] {t['title']}" for t in topics[:25]]
+            head.append(f"subject: {ctx.params['subject']}")
         params = {k: ctx.params[k] for k in ("question_count", "question_types", "difficulty") if k in ctx.params}
-        lines.append(f"params: {json.dumps(params, ensure_ascii=False)}")
-        lines.append(f"teacher goal: {ctx.goal or '-'}")
+        head.append(f"params: {json.dumps(params, ensure_ascii=False)}")
+        head.append(f"teacher goal: {ctx.goal or '-'}")
         if ctx.materials("core.item"):
-            lines.append("an item bank is attached: item_search can reuse approved questions (source: bank)")
-        return "\n".join(lines)
+            head.append('an item bank is attached: item_search finds approved questions; to reuse one, set "source": '
+                        '"bank" and its "bank_item_id"')
+        tail = (["topics (where each part of the class is; use them to find where a knowledge point was taught):"]
+                + [f"  {t['topic_id']} [{_fmt(t['start_s'])}-{_fmt(t['end_s'])}] {t['title']}" for t in topics]
+                if topics else ["topics: (none; search the transcript)"])
+        title = "class summary (what the class taught; list the knowledge points from it):"
+        rest = len("\n".join(head + tail)) + len(title) + 4
+        summary = self._summary(ctx, min(SUMMARY_CHARS, BRIEF_CHARS - rest))
+        return "\n".join(head + ([title, summary] if summary else []) + tail)
+
+    def planner_max_tokens(self, ctx: Ctx) -> int:
+        """Room for the largest valid plan and no more, so a runaway reply stops early."""
+        return 100 + PLAN_TOKENS_PER_SLOT * int(ctx.params.get("question_count", 4))
 
     # --- plan ----------------------------------------------------------------------------------
     def scripted_plan(self, ctx: Ctx) -> dict[str, Any]:
-        """Spread the questions over the topics, longest first, citing each topic's first segments."""
+        """Spread the questions over the knowledge points of the class summary (its keywords and key difficulty
+        points), citing where the transcript mentions them; without those, over the topics, longest first."""
         n = int(ctx.params.get("question_count", 4))
         types = list(ctx.params.get("question_types") or ["single_choice"])
         levels = list(ctx.params.get("difficulty") or ["basic"])
-        topics = ctx.call_tool("session_get_topics", {}).data.get("topics") or []
-        topics = sorted(topics, key=lambda t: t["end_s"] - t["start_s"], reverse=True)
-        groups: list[list[str]] = [t["seg_ids"][:6] for t in topics if t.get("seg_ids")]
+        topics = sorted(self._topics(ctx), key=lambda t: t["end_s"] - t["start_s"], reverse=True)
         segs = self._segments(ctx)
+        texts = {s["seg_id"]: s["text"] for s in segs}
+        groups = self._point_groups(ctx, segs) or [(t["seg_ids"][:6], t["title"]) for t in topics if t.get("seg_ids")]
         if not groups:
             step = max(1, len(segs) // max(1, n))
-            groups = [[s["seg_id"] for s in segs[i:i + 6]] for i in range(0, len(segs), step)][:n] or [[segs[0]["seg_id"]]]
-        texts = {s["seg_id"]: s["text"] for s in segs}
-        kept: list[tuple[list[str], set[str]]] = []
+            runs = [[s["seg_id"] for s in segs[i:i + 6]] for i in range(0, len(segs), step)][:n] or [[segs[0]["seg_id"]]]
+            groups = [(ids, texts.get(ids[0], "")) for ids in runs]
+        kept: list[tuple[tuple[list[str], str], set[str]]] = []
         for g in groups:   # skip a topic whose opening repeats one already chosen (a passage read twice)
-            text = _shingles(" ".join(texts.get(i, "") for i in g[:3]))
+            text = _shingles(" ".join(texts.get(i, "") for i in g[0][:3]))
             if not any(_same(text, other, SAME_PASSAGE) for _, other in kept):
                 kept.append((g, text))
         groups = [g for g, _ in kept]
         slots = []
         for i in range(n):
-            ids = groups[i % len(groups)]
+            ids, title = groups[i % len(groups)]
             seen = ctx.call_tool("session_get_segments", {"seg_ids": ids}).data.get("seg_ids") or ids
-            slots.append({"id": f"q{i + 1}", "type": types[i % len(types)], "knowledge_point": "",
+            slots.append({"id": f"q{i + 1}", "type": types[i % len(types)], "knowledge_point": _clip_point(title) or "-",
                           "difficulty": levels[i % len(levels)], "source": "generate", "bank_item_id": None,
                           "evidence": seen[:3], "intent": ""})
-        return {"slots": slots, "notes": "fixed-step plan"}
+        points = list(dict.fromkeys(s["knowledge_point"] for s in slots))
+        return {"lesson_knowledge_points": points, "slots": slots, "notes": "fixed-step plan"}
+
+    def planner_schema(self, schema: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
+        """Without an item bank, a slot's source can only be "generate"."""
+        if not ctx.materials("core.item"):
+            slot = schema["properties"]["slots"]["items"]["properties"]
+            slot["source"] = {"enum": ["generate"]}
+            slot.pop("bank_item_id", None)
+        return schema
+
+    def normalize_plan(self, plan: dict[str, Any], ctx: Ctx) -> tuple[dict[str, Any], list[str]]:
+        """Fix the planner's mechanical slips before the plan is checked: citations written as ranges or with
+        their text, item-bank slots without a bank, and a slot count other than the question count."""
+        slots = [s for s in plan.get("slots") or [] if isinstance(s, dict)]
+        if not slots:
+            return plan, []
+        notes: list[str] = []
+        order = [s["seg_id"] for s in self._segments(ctx)]
+        pos = {sid: i for i, sid in enumerate(order)}
+        pool = {r.locator.key() for r in ctx.evidence_pool}
+        has_bank = bool(ctx.materials("core.item"))
+        for s in slots:
+            if s.get("source") == "bank" and not has_bank:
+                s["source"], s["bank_item_id"] = "generate", None
+                notes.append(say("tidy.no_bank", f"{s.get('id')}: no item bank is attached, made a new question",
+                                 question=_qn(s.get("id"))))
+            if s.get("source") != "bank" and isinstance(s.get("evidence"), list):
+                cleaned = _clean_citations(s["evidence"], pos, order, pool)
+                if cleaned != s["evidence"]:
+                    s["evidence"] = cleaned
+                    notes.append(say("tidy.citations", f"{s.get('id')}: citations reduced to segment IDs",
+                                     question=_qn(s.get("id"))))
+        n = int(ctx.params.get("question_count", 4))
+        if len(slots) > n:
+            notes.append(say("tidy.trimmed", f"{len(slots)} slots for {n} questions: kept the first {n}",
+                             got=len(slots), expected=n))
+            slots = slots[:n]
+        elif len(slots) < n:
+            got = len(slots)
+            fresh = self._fill_points(slots, n, plan.get("lesson_knowledge_points"), pool, ctx)
+            if fresh:
+                notes.append(say("tidy.filled_points", f"{got} slots for {n} questions: added {fresh} on knowledge "
+                                 "points of the list no slot tested", got=got, expected=n, n=fresh))
+            if len(slots) < n:
+                more = n - len(slots)
+                self._fill(slots, n, ctx)
+                notes.append(say("tidy.filled", f"{got} slots for {n} questions: added {more} on the same knowledge "
+                                 "points with other question types", got=got, expected=n, n=more))
+        for i, s in enumerate(slots, 1):
+            s["id"] = f"q{i}"
+        points = plan.get("lesson_knowledge_points")
+        if not isinstance(points, list) or not points:
+            plan["lesson_knowledge_points"] = list(dict.fromkeys(s["knowledge_point"] for s in slots
+                                                                 if s.get("knowledge_point")))
+            notes.append(say("tidy.points", "the list of knowledge points was missing: taken from the slots"))
+        plan["slots"] = slots
+        return plan, notes
+
+    def _fill_points(self, slots: list[dict[str, Any]], n: int, points: Any, pool: set[str], ctx: Ctx) -> int:
+        """Add slots up to ``n`` on listed knowledge points no slot tests, each citing where the segments the
+        planner read mention it; returns how many were added."""
+        tested = {s.get("knowledge_point") for s in slots}
+        unused = [p for p in dict.fromkeys(points if isinstance(points, list) else [])
+                  if isinstance(p, str) and p.strip() and p not in tested]
+        types = list(ctx.params.get("question_types") or []) or list(dict.fromkeys(s.get("type") for s in slots))
+        levels = list(ctx.params.get("difficulty") or []) or list(dict.fromkeys(s.get("difficulty") for s in slots))
+        read = [s for s in self._segments(ctx) if s["seg_id"] in pool]
+        added = 0
+        for point in unused:
+            if len(slots) >= n:
+                break
+            hits = [s["seg_id"] for s in read if _mentions(s["text"], point)]
+            if not hits:
+                continue
+            k = len(slots)
+            slots.append({"id": f"q{k + 1}", "type": types[k % len(types)], "knowledge_point": point,
+                          "difficulty": levels[k % len(levels)], "source": "generate", "bank_item_id": None,
+                          "evidence": hits[:3], "intent": ""})
+            added += 1
+        return added
+
+    def _fill(self, slots: list[dict[str, Any]], n: int, ctx: Ctx) -> None:
+        """Add slots up to ``n``, each on an existing slot's knowledge point and citations, with a question type
+        (and, where the teacher allowed more than one, a difficulty) that point does not have yet."""
+        types = list(ctx.params.get("question_types") or []) or list(dict.fromkeys(s.get("type") for s in slots))
+        levels = list(ctx.params.get("difficulty") or []) or list(dict.fromkeys(s.get("difficulty") for s in slots))
+        base = [s for s in slots if s.get("source") != "bank"] or list(slots)
+        used = {(s.get("knowledge_point"), s.get("type")) for s in slots}
+        k = 0
+        while len(slots) < n:
+            src = base[k % len(base)]
+            kp = src.get("knowledge_point")
+            qtype = next((t for t in types if (kp, t) not in used), types[k % len(types)])
+            level = next((lv for lv in levels if lv != src.get("difficulty")), src.get("difficulty"))
+            slots.append({**copy.deepcopy(src), "type": qtype, "difficulty": level, "source": "generate",
+                          "bank_item_id": None, "intent": ""})
+            used.add((kp, qtype))
+            k += 1
+
+    def _point_groups(self, ctx: Ctx, segs: list[dict[str, Any]]) -> list[tuple[list[str], str]]:
+        """(cited segment IDs, knowledge point) for each summary keyword or difficulty point the transcript mentions,
+        preferring a topic that has fewer than PER_TOPIC points already."""
+        of = {sid: t["topic_id"] for t in self._topics(ctx) for sid in t.get("seg_ids", [])}
+        used: dict[str, int] = {}
+        groups = []
+        for point in _summary_points(self._summary(ctx, 100_000)):
+            # a segment of its own first; a window of three only when none does (short transcript lines)
+            hits = [i for i, s in enumerate(segs) if _mentions(s["text"], point)] or [
+                i for i in range(len(segs)) if _mentions(" ".join(s["text"] for s in segs[i:i + 3]), point)]
+            if not hits:
+                continue
+            by_topic: dict[str, list[int]] = {}
+            for i in hits:
+                by_topic.setdefault(of.get(segs[i]["seg_id"], ""), []).append(i)
+            topic = min(by_topic, key=lambda t: (used.get(t, 0) >= PER_TOPIC, -len(by_topic[t]), by_topic[t][0]))
+            used[topic] = used.get(topic, 0) + 1
+            first = by_topic[topic][0]
+            ids = [s["seg_id"] for s in segs[first:first + 3] if of.get(s["seg_id"], "") == topic]
+            groups.append((ids, _clip_point(point)))
+        return groups
 
     def accept(self, plan: dict[str, Any], ctx: Ctx) -> list[str]:
         slots = plan.get("slots", [])
@@ -152,26 +334,40 @@ class HomeworkHooks(DefaultHooks):
         levels = set(ctx.params.get("difficulty") or [])
         problems = []
         if len(slots) != n:
-            problems.append(f"expected {n} slots, got {len(slots)}")
+            problems.append(say("plan.slot_count", f"expected {n} slots, got {len(slots)}", expected=n, got=len(slots)))
+        for i, point in enumerate(plan.get("lesson_knowledge_points") or [], 1):
+            if _point_width(str(point)) > KP_WIDTH:
+                problems.append(say("plan.lesson_point_long", f"lesson_knowledge_points {i}: a knowledge point is a "
+                                    "short phrase, at most 30 Chinese or 60 Latin characters", index=i))
+        for s in slots:
+            if _point_width(str(s.get("knowledge_point") or "")) > KP_WIDTH:
+                problems.append(say("plan.point_long", f"{s['id']}: the knowledge point is a short phrase, at most 30 "
+                                    "Chinese or 60 Latin characters", question=_qn(s["id"])))
         ids = [s["id"] for s in slots]
         if len(ids) != len(set(ids)):
-            problems.append("slot ids must be unique")
+            problems.append(say("plan.duplicate_ids", "slot ids must be unique"))
         for s in slots:
             if types and s["type"] not in types:
-                problems.append(f"{s['id']}: type {s['type']} was not selected by the teacher")
+                problems.append(say("plan.type_not_selected", f"{s['id']}: type {s['type']} was not selected by the teacher",
+                                    question=_qn(s["id"]), type=s["type"]))
             if levels and s["difficulty"] not in levels:
-                problems.append(f"{s['id']}: difficulty {s['difficulty']} is outside the requested range")
+                problems.append(say("plan.difficulty_out", f"{s['id']}: difficulty {s['difficulty']} is outside the requested range",
+                                    question=_qn(s["id"]), difficulty=s["difficulty"]))
             if s["source"] == "bank":
                 bank = {m.id: m for m in ctx.materials("core.item")}
                 item = bank.get(s.get("bank_item_id") or "")
-                if item is None or item.fields.get("status", "approved") != "approved":
-                    problems.append(f"{s['id']}: bank item {s.get('bank_item_id')} is not an approved item in the bank")
+                if not bank:
+                    problems.append(say("plan.no_bank", f'{s["id"]}: no item bank is attached; use "source": "generate"',
+                                        question=_qn(s["id"])))
+                elif item is None or item.fields.get("status", "approved") != "approved":
+                    problems.append(say("plan.bank_item", f"{s['id']}: bank item {s.get('bank_item_id')} is not an approved item "
+                                        "in the bank", question=_qn(s["id"])))
         problems += self._coverage(slots, ctx)
         problems += self._repeats(slots, ctx)
         kps = [(s.get("knowledge_point") or "", s["type"]) for s in slots if s.get("knowledge_point")]
         distinct = {k for k, _ in kps}
         if len(kps) != len(set(kps)) and len(slots) <= len(distinct):
-            problems.append("two slots test the same knowledge point with the same type")
+            problems.append(say("plan.same_point", "two slots test the same knowledge point with the same type"))
         return problems
 
     def _coverage(self, slots: list[dict[str, Any]], ctx: Ctx) -> list[str]:
@@ -190,8 +386,9 @@ class HomeworkHooks(DefaultHooks):
             if hits:
                 by_topic.setdefault(max(set(hits), key=hits.count), []).append(s["id"])
         need = math.ceil(len(gen) / cap)
-        return [f"{', '.join(ids)} all cite topic {tid}; at most {cap} questions may come from one topic, "
-                f"so {len(gen)} questions need at least {need} topics. Move some to other topics."
+        return [say("plan.coverage", f"{', '.join(ids)} all cite topic {tid}; at most {cap} questions may come from one "
+                    f"topic, so {len(gen)} questions need at least {need} topics. Move some to other topics.",
+                    questions=question_numbers(ids), topic=_qn(tid), cap=cap, need=need)
                 for tid, ids in by_topic.items() if len(ids) > cap]
 
     def _repeats(self, slots: list[dict[str, Any]], ctx: Ctx) -> list[str]:
@@ -204,9 +401,10 @@ class HomeworkHooks(DefaultHooks):
         for k, (a, ea) in enumerate(gen):
             for b, eb in gen[k + 1:]:
                 if ea and eb and not set(ea) & set(eb) and _same(text[a["id"]], text[b["id"]], SAME_PASSAGE):
-                    problems.append(f"{a['id']} ({_fmt(segs[ea[0]]['start_s'])}) and {b['id']} "
-                                    f"({_fmt(segs[eb[0]]['start_s'])}) cite the same content said twice in the "
-                                    "class, so they would get the same question. Pick different content for one.")
+                    problems.append(say("plan.same_passage", f"{a['id']} ({_fmt(segs[ea[0]]['start_s'])}) and {b['id']} "
+                                        f"({_fmt(segs[eb[0]]['start_s'])}) cite the same content said twice in the "
+                                        "class, so they would get the same question. Pick different content for one.",
+                                        questions=question_numbers([a["id"], b["id"]])))
         return problems
 
     def describe_plan(self, plan: dict[str, Any], ctx: Ctx) -> list[str]:
@@ -218,13 +416,17 @@ class HomeworkHooks(DefaultHooks):
         lines = []
         for s in plan.get("slots", []):
             ev = [str(e) for e in s.get("evidence", [])]
+            values = {"question": _qn(s.get("id")), "type": s.get("type"), "difficulty": s.get("difficulty")}
             if s.get("source") == "bank":
-                where = "from the item bank"
+                where, code = "from the item bank", "plan.slot_bank"
             elif ev and ev[0] in start:
-                where = " ".join(x for x in (of.get(ev[0], ""), _fmt(start[ev[0]])) if x)
+                topic = of.get(ev[0], "")
+                where, code = " ".join(x for x in (topic, _fmt(start[ev[0]])) if x), "plan.slot" if topic else "plan.slot_time"
+                values.update(topic=_qn(topic) if topic else "", time=_fmt(start[ev[0]]))
             else:
-                where = f"{len(ev)} citations"
-            lines.append(f"{s.get('id')}: {s.get('type')}, {s.get('difficulty')}, {where}")
+                where, code = f"{len(ev)} citations", "plan.slot_cited"
+                values["n"] = len(ev)
+            lines.append(say(code, f"{s.get('id')}: {s.get('type')}, {s.get('difficulty')}, {where}", **values))
         return lines
 
     def cited(self, plan: dict[str, Any]) -> list[str]:
@@ -266,28 +468,38 @@ class HomeworkHooks(DefaultHooks):
                    "evidence": slot["evidence"], "bank_item_id": slot["bank_item_id"]}
             return WorkResult(item_id=item.id, outputs={slot["id"]: out})
         slots = item.payload["slots"]
-        wanted = {e for s in slots for e in s.get("evidence", [])}
+        texts: dict[str, dict[str, Any]] = {}
+        for slot in slots:     # each slot's windows stop at its own next citation; two slots may share a line
+            for seg in self._evidence(slot.get("evidence", []), ctx):
+                if len(seg["text"]) > len(texts.get(seg["seg_id"], {}).get("text", "")):
+                    texts[seg["seg_id"]] = seg
         evidence = [{"seg_id": s["seg_id"], "text": s["text"][:600], "start_s": s["start_s"]}
-                    for s in self._segments(ctx) if s["seg_id"] in wanted]
+                    for s in sorted(texts.values(), key=lambda s: s["start_s"])]
         tool = "item_revise" if item.payload.get("feedback") else "item_generate"
         res = ctx.call_tool(tool, {"slots": slots, "evidence": evidence, "feedback": item.payload.get("feedback", {}),
                                    "previous": item.payload.get("previous", [])})
         if not res.ok:
             code = res.error.code if res.error else "failed"
-            return WorkResult(item_id=item.id, problems={s["id"]: [f"writer failed ({code})"] for s in slots})
+            return WorkResult(item_id=item.id, problems={s["id"]: [say("write.failed", f"writer failed ({code})")]
+                                                         for s in slots})
         outputs = {}
         for it in res.data.get("items", []):
             slot = next(s for s in slots if s["id"] == it["slot_id"])
-            it["evidence"] = [e for e in it.get("evidence") or slot["evidence"] if e in wanted] or slot["evidence"]
             it["knowledge_point"] = it.get("knowledge_point") or slot.get("knowledge_point", "")
             outputs[it["slot_id"]] = it
-        problems = {sid: ["the writer returned no item"] for sid in res.data.get("missing", [])}
+        problems = {sid: [say("write.missing", "the writer returned no item")] for sid in res.data.get("missing", [])}
         return WorkResult(item_id=item.id, outputs=outputs, problems=problems)
 
     def merge(self, results: dict[str, dict[str, Any]], ctx: Ctx) -> Candidate:
         plan = ctx.plan or {"slots": []}
         order = [s["id"] for s in plan["slots"]]
         items = [results[sid] for sid in order if sid in results]
+        slots = {s["id"]: s for s in plan["slots"]}
+        for it in items:    # the class text the writer saw, kept so the teacher can check the source without the recording
+            if not it.get("bank_item_id"):
+                ids = slots.get(it["slot_id"], {}).get("evidence") or it.get("evidence", [])
+                it["excerpts"] = [{"seg_id": e["seg_id"], "start_s": e["start_s"], "end_s": e["end_s"],
+                                   "text": e["text"][:600]} for e in self._evidence(ids, ctx)]
         cited = {e for it in items for e in it.get("evidence", [])}
         evidence = [r for r in ctx.evidence_pool if r.locator.kind == "segment" and r.locator.key() in cited]
         return Candidate(content={"plan": plan, "items": items}, targets=order,
@@ -304,42 +516,66 @@ class HomeworkHooks(DefaultHooks):
         return Critique(items=res.data.get("items", {}), general=res.data.get("general", [])).merged(repeats)
 
     def critique(self, cand: Candidate, ctx: Ctx) -> Critique:
-        """Blind solve: the critic answers without the key; code compares (runtime §10.3)."""
+        """Blind solve: the critic answers objective questions without the key and code compares
+        (runtime §10.3); it judges a short answer's reference answer.
+
+        Only a wrong key on an objective question is rewritten; a short answer judged wrong goes to the
+        teacher. Each question is checked once, so a rewrite is the only thing checked again, and one that
+        comes back unchanged goes to the teacher."""
         items = cand.content.get("items", [])
-        segs = {s["seg_id"]: s["text"][:400] for s in self._segments(ctx)}
-        blind = [{"slot_id": i["slot_id"], "type": i["type"], "stem": i["stem"], "options": i.get("options", []),
-                  "evidence": [segs[e] for e in i.get("evidence", []) if e in segs]} for i in items]
-        req = ChatRequest(messages=[
-            {"role": "system", "content": ctx.prompt("critic")},
-            {"role": "user", "content": "ITEMS: " + json.dumps(blind, ensure_ascii=False)},
-        ], max_tokens=1200)
-        res = ctx.chat("critic", req)
-        try:
-            answers = {a["slot_id"]: a for a in parse_json(res.content)["items"]}
-        except (ValueError, KeyError, TypeError):
-            return Critique(warnings=["the critic reply could not be read; answers were not double-checked"])
+        cited = {s["id"]: s.get("evidence", []) for s in (cand.content.get("plan") or {}).get("slots", [])}
+        blind = {i["slot_id"]: {"slot_id": i["slot_id"], "type": i["type"], "stem": i["stem"],
+                                **({"options": i.get("options", [])} if i["type"] in OBJECTIVE
+                                   else {"reference_answer": i["answer"]}),
+                                "evidence": [s["text"][:600] for s in
+                                             self._evidence(cited.get(i["slot_id"]) or i.get("evidence", []), ctx)]}
+                 for i in items}
+        key = {sid: "critic:" + _digest({k: v for k, v in b.items() if k != "slot_id"}) for sid, b in blind.items()}
+        solved = {sid: ctx.scratch.get(k) for sid, k in key.items()}
+        # a replayed pass finds its own solves stored; only those of an earlier pass are "solved before"
+        this_pass = "{rewrites}.{replans}.{teacher_rounds}".format(**ctx.state["counters"])
+        ask = [b for sid, b in blind.items() if solved[sid] is None]
+        if ask:
+            res = ctx.chat("critic", ChatRequest(messages=[
+                {"role": "system", "content": ctx.prompt("critic")},
+                {"role": "user", "content": "ITEMS: " + json.dumps(ask, ensure_ascii=False)},
+            ], max_tokens=1200))
+            try:
+                answers = {a["slot_id"]: a for a in parse_json(res.content)["items"]}
+            except (ValueError, KeyError, TypeError):
+                return Critique(warnings=[say("critic.unreadable",
+                                              "the critic reply could not be read; answers were not double-checked")])
+            for b in ask:
+                a = answers.get(b["slot_id"])
+                if isinstance(a, dict):
+                    solved[b["slot_id"]] = {"answer": str(a.get("answer", "")), "correct": a.get("correct"),
+                                            "note": str(a.get("note") or ""), "pass": this_pass}
+                    ctx.scratch.put(key[b["slot_id"]], "critic", solved[b["slot_id"]])
         problems: dict[str, list[str]] = {}
-        for it in items:
-            a = answers.get(it["slot_id"])
-            if a is None:
+        unsure: list[str] = []
+        for n, it in enumerate(items, 1):
+            s = solved.get(it["slot_id"])
+            if s is None:
                 continue
-            found = []
-            if it["type"] in OBJECTIVE and not _same_answer(it["type"], a.get("answer", ""), it["answer"]):
-                found.append(f"a blind solve gave {a.get('answer')!r}, but the key is {it['answer']!r}")
-            if a.get("ambiguous"):
-                found.append("the question is ambiguous" + (f": {a['note']}" if a.get("note") else ""))
-            if a.get("answerable") is False:
-                found.append("not answerable from the cited class segments")
-            if found:
-                problems[it["slot_id"]] = found
-        return Critique(items=problems)
+            if it["type"] in OBJECTIVE:
+                if _same_answer(it["type"], s["answer"], it["answer"]):
+                    continue
+                if s["pass"] == this_pass:
+                    problems[it["slot_id"]] = [say("critic.mismatch_note" if s["note"] else "critic.mismatch", f"a blind solve gave {s['answer']!r}, but the key is "
+                                                   f"{it['answer']!r}" + (f" ({s['note']})" if s["note"] else ""),
+                                                   solved=s["answer"], key=it["answer"], note=s["note"])]
+                    continue
+            elif s.get("correct") is not False:
+                continue
+            unsure.append(say("critic.unsure", _msg("unsure", ctx.locale).format(n=n), question=n))
+        return Critique(items=problems, warnings=unsure)
 
     def edited(self, content: dict[str, Any], previous: Candidate, ctx: Ctx) -> Candidate:
         """The teacher's own edit. Items may be changed, reordered or removed, not added; the
         citations stay those of the draft. Changed items are marked ``teacher_edited``."""
         items = content.get("items")
         if not isinstance(items, list) or not items:
-            raise InvalidEdit(["the draft needs at least one question"])
+            raise InvalidEdit([say("edit.empty", "the draft needs at least one question")])
         before = {i["slot_id"]: i for i in previous.content.get("items", [])}
         problems: list[str] = []
         out: list[dict[str, Any]] = []
@@ -348,14 +584,17 @@ class HomeworkHooks(DefaultHooks):
                 item = EditedItem.model_validate(raw).model_dump()
             except ValidationError as exc:
                 err = exc.errors()[0]
-                problems.append(f"question {n}: {'.'.join(map(str, err['loc']))}: {err['msg']}")
+                field = ".".join(map(str, err["loc"]))
+                problems.append(say("edit.field", f"question {n}: {field}: {err['msg']}", question=n, field=field))
                 continue
             old = before.get(item["slot_id"])
             if old is None or any(o["slot_id"] == item["slot_id"] for o in out):
-                problems.append(f"question {n}: unknown or repeated slot {item['slot_id']}")
+                problems.append(say("edit.slot", f"question {n}: unknown or repeated slot {item['slot_id']}", question=n))
                 continue
             changed = any(item[k] != old.get(k, "" if k != "options" else []) for k in EDITABLE)
             item["evidence"] = old.get("evidence", [])
+            if old.get("excerpts"):
+                item["excerpts"] = old["excerpts"]
             if old.get("bank_item_id"):
                 item["bank_item_id"] = old["bank_item_id"]
             if changed or old.get("teacher_edited"):
@@ -383,6 +622,77 @@ class HomeworkHooks(DefaultHooks):
         title = f"{ctx.agent_title()} · {m.title if m else ''}".strip(" ·")
         return ArtifactDraft(type="core.assessment", title=title, fields=fields, content=cand.content,
                              evidence=cand.evidence)
+
+
+# The sections of Smart Classroom's summary (prompts/summarizer) that list the subject knowledge taught
+_POINT_SECTIONS = ("keywords", "key difficulty points", "关键词", "重难点")
+
+
+def _summary_points(summary: str) -> list[str]:
+    """The bullets under the summary's keyword and key-difficulty headings, in order, without repeats."""
+    points, take = [], False
+    for line in summary.splitlines():
+        head = re.match(r"\s*#+\s*(.+?)\s*$", line)
+        if head:
+            take = head.group(1).strip().lower() in _POINT_SECTIONS
+            continue
+        item = re.match(r"\s*[-*•]\s*(.+?)\s*$", line)
+        if take and item:
+            points.append(item.group(1).strip("*`\"' "))
+    return list(dict.fromkeys(p for p in points if p))
+
+
+def _point_width(text: str) -> int:
+    """Display width: a Chinese (wide) character counts two, so 30 of them and 60 Latin letters both fit KP_WIDTH."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def _clip_point(text: str) -> str:
+    out, width = "", 0
+    for c in text:
+        width += _point_width(c)
+        if width > KP_WIDTH:
+            break
+        out += c
+    return out
+
+
+def _mentions(text: str, point: str) -> bool:
+    """Whether ``text`` talks about ``point``: the phrase itself, every longer word of it (by its first five
+    letters, so plurals match), or for Chinese at least half of its character pairs."""
+    t, p = text.lower(), point.lower().strip()
+    if not p:
+        return False
+    if p in t:
+        return True
+    words = [w[:5] for w in re.findall(r"[a-z][a-z0-9]+", p) if len(w) > 3]
+    if words:
+        return all(w in t for w in words)
+    cjk = re.sub(r"[^\u4e00-\u9fff]|[的和与及]", "", p)
+    pairs = {cjk[i:i + 2] for i in range(len(cjk) - 1)}
+    return bool(pairs) and sum(x in t for x in pairs) / len(pairs) >= 0.5
+
+
+def _clean_citations(evidence: list[Any], pos: dict[str, int], order: list[str], pool: set[str]) -> list[str]:
+    """Segment IDs only: ``s0199-s0200`` becomes the returned segments of that range, ``s0199-07:33 text`` becomes
+    ``s0199``; an entry that is neither an ID nor contains a known one is dropped. At most 16, the plan schema's limit."""
+    out: list[str] = []
+    for e in evidence:
+        e = str(e).strip()
+        if e in pos or e in pool or re.fullmatch(r"[A-Za-z_]*\d+", e):   # a clean ID, known or not: the check judges it
+            out.append(e)
+            continue
+        ids = [t for t in re.findall(r"[A-Za-z_]*\d+", e) if t in pos]
+        if len(ids) == 2 and re.fullmatch(r"\s*\S+\s*[-–~～]\s*\S+\s*", e):
+            a, b = sorted((pos[ids[0]], pos[ids[1]]))
+            out += [sid for sid in order[a:b + 1] if sid in pool]
+        else:
+            out += ids
+    return list(dict.fromkeys(out))[:16]
+
+
+def _qn(sid: Any) -> int | str:
+    return question_numbers([sid])[0]
 
 
 def _same(a: set[str], b: set[str], threshold: float) -> bool:

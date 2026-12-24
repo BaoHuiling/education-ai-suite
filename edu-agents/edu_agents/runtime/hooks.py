@@ -32,7 +32,10 @@ class AgentHooks(Protocol):
     def intake(self, req: MissionRequest, ctx: Ctx) -> Start: ...
     def ensure(self, ctx: Ctx) -> list[Need]: ...
     def brief(self, ctx: Ctx) -> str: ...
+    def planner_max_tokens(self, ctx: Ctx) -> int: ...
+    def planner_schema(self, schema: dict[str, Any], ctx: Ctx) -> dict[str, Any]: ...
     def scripted_plan(self, ctx: Ctx) -> dict[str, Any]: ...
+    def normalize_plan(self, plan: dict[str, Any], ctx: Ctx) -> tuple[dict[str, Any], list[str]]: ...
     def accept(self, plan: dict[str, Any], ctx: Ctx) -> list[str]: ...
     def cited(self, plan: dict[str, Any]) -> list[str]: ...
     def describe_plan(self, plan: dict[str, Any], ctx: Ctx) -> list[str]: ...
@@ -60,9 +63,22 @@ class DefaultHooks:
         import json
         return f"params: {json.dumps(ctx.params, ensure_ascii=False)}\ngoal: {ctx.goal or '-'}"
 
+    def planner_max_tokens(self, ctx: Ctx) -> int:
+        """The planner's reply limit for this mission: ``roles.planner.max_tokens``."""
+        return ctx.manifest.role("planner").max_tokens
+
+    def planner_schema(self, schema: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
+        """The plan schema offered to the planner as ``finish_plan``'s parameters: the pack's plan schema."""
+        return schema
+
     def scripted_plan(self, ctx: Ctx) -> dict[str, Any]:
         """Run the manifest's ``scripted_steps`` with no arguments and return their data."""
         return {"steps": {step: ctx.call_tool(step, {}).data for step in ctx.scripted_steps}}
+
+    def normalize_plan(self, plan: dict[str, Any], ctx: Ctx) -> tuple[dict[str, Any], list[str]]:
+        """Fix what code can fix in a plan the model submitted, before it is checked; return the plan and one
+        step-log line per change. Not applied to a teacher's own edit."""
+        return plan, []
 
     def accept(self, plan: dict[str, Any], ctx: Ctx) -> list[str]:
         return []
