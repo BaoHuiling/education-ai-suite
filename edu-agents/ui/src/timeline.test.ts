@@ -51,7 +51,8 @@ describe('buildTimeline', () => {
 
   it('attaches tool calls and model calls to their step', () => {
     const tools = tl.steps.find((s) => s.phase === 'tools')!
-    expect(tools.tools).toEqual([{ callId: 'c1', tool: 'session_get_segments', display: 'topics t2, t3', ok: true, summary: '24 segments', error: undefined, refs: 2 }])
+    expect(tools.tools).toEqual([{ callId: 'c1', tool: 'session_get_segments', display: 'topics t2, t3', displayMsg: null, ok: true, summary: '24 segments',
+      summaryMsg: null, error: undefined, refs: 2 }])
     const first = tl.steps[0]
     expect(first.models[0]).toMatchObject({ latencyMs: 6300, promptTokens: 2266, completionTokens: 41 })
     expect(seconds(first.startedAt, first.finishedAt)).toBe(6)

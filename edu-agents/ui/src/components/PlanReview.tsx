@@ -3,6 +3,9 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Interrupt } from '../api'
+import LessonPoints from './LessonPoints'
+import { asMsg } from '../msg'
+import { say } from '../steptext'
 
 interface Props {
   interrupt: Interrupt
@@ -20,8 +23,9 @@ export default function PlanReview({ interrupt, where, busy, onAction }: Props) 
     <section className="panel">
       <h3>{t('interruptKind.plan_review')}</h3>
       {interrupt.problems?.length ? (
-        <div className="callout fix"><b>{t('review.problems')}</b><ul>{interrupt.problems.map((p, i) => <li key={i}>{p}</li>)}</ul></div>
+        <div className="callout fix"><b>{t('review.problems')}</b><ul>{interrupt.problems.map((p, i) => <li key={i}>{say(t, asMsg(interrupt.problems_msgs?.[i]), p)}</li>)}</ul></div>
       ) : null}
+      <LessonPoints points={interrupt.plan?.lesson_knowledge_points} chosen={slots.map((s) => s.knowledge_point)} />
       <h4>{t('review.planSlots')}</h4>
       <table className="slots">
         <tbody>
@@ -30,6 +34,7 @@ export default function PlanReview({ interrupt, where, busy, onAction }: Props) 
               <td className="slot-id">{s.id}</td>
               <td>{t(`qtype.${s.type}`, { defaultValue: s.type })}</td>
               <td>{t(`difficulty.${s.difficulty}`, { defaultValue: s.difficulty })}</td>
+              <td>{s.knowledge_point}</td>
               <td className="muted">{s.source === 'bank' ? t('review.fromBank') : line(s.id) ?? `${s.evidence.length}`}</td>
             </tr>
           ))}

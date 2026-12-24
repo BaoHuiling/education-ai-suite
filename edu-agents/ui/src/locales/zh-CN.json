@@ -14,15 +14,14 @@
     "scDown": "Smart Classroom 未运行。请先打开 Smart Classroom，启动后这里会自动恢复。",
     "scNotReady": "Smart Classroom 正在启动或暂时不可用，就绪后这里会自动恢复。",
     "reviews": "等待你审阅",
-    "noReviews": "目前没有需要审阅的内容。",
-    "recent": "最近的任务",
     "noMissions": "还没有任务。",
-    "open": "打开"
+    "missions": "任务",
+    "pickOne": "从左侧选择一个任务查看，或者在上面的智能体里新建任务。"
   },
   "status": {
     "queued": "排队中",
     "running": "进行中",
-    "waiting": "等待老师",
+    "waiting": "待审阅",
     "succeeded": "已完成",
     "failed": "失败",
     "cancelled": "已取消"
@@ -70,7 +69,7 @@
     },
     "waitingFor": "等待老师操作",
     "teacherDid": "老师操作：{{action}}",
-    "tokens": "{{prompt}} → {{completion}} tokens",
+    "tokens": "输入 {{prompt}} 个词元，输出 {{completion}} 个",
     "noEvents": "还没有步骤。"
   },
   "phase": {
@@ -123,6 +122,9 @@
     "answerKey": "答案",
     "explanation": "解析",
     "fromClass": "课堂出处",
+    "knowledgePoint": "知识点",
+    "lessonKnowledgePoints": "本节课知识点",
+    "excerpts": "课堂原文",
     "teacherEdited": "老师改过",
     "fromBank": "题库",
     "options": "选项（每行一个）",
@@ -140,5 +142,256 @@
     "basic": "基础",
     "medium": "中等",
     "advanced": "提高"
+  },
+  "tool": {
+    "session_get_segments": "读取课堂片段",
+    "session_search_transcript": "搜索课堂内容",
+    "session_get_topics": "读取主题列表",
+    "session_get_summary": "读取课堂摘要",
+    "item_search": "查题库",
+    "item_generate": "出题",
+    "item_revise": "按意见重写",
+    "assessment_validate": "检查题目",
+    "material_query": "查找资料",
+    "material_search": "搜索资料",
+    "material_read": "阅读资料",
+    "finish_plan": "提交计划",
+    "abstain": "放弃",
+    "ask_teacher": "向老师提问"
+  },
+  "role": {
+    "planner": "规划模型",
+    "writer": "出题模型",
+    "critic": "核对模型"
+  },
+  "log": {
+    "sep": "；",
+    "reason": {
+      "planner_exhausted": "规划用完了轮次或调用预算",
+      "planner_invalid_output": "模型的回复不是有效的工具调用",
+      "planner_no_progress": "模型反复读取，没有读到新内容",
+      "plan_invalid": "退回修改后，计划仍有问题"
+    },
+    "error": {
+      "invalid_args": "参数不对",
+      "tool_not_allowed": "没有提供这个工具",
+      "tool_unavailable": "工具不可用",
+      "tool_timeout": "超时",
+      "tool_failed": "出错",
+      "unknown_topic": "没有这个主题",
+      "invalid_model_output": "模型回复格式不对",
+      "not_available": "没有这项内容",
+      "precondition_failed": "条件不满足"
+    },
+    "admit": {
+      "inputs": "{{n}} 份输入"
+    },
+    "planner": {
+      "fallback": "改用固定步骤计划",
+      "fallback_why": "{{reason}}，改用固定步骤计划",
+      "reading_ended": "最近几次读取都没有新内容，代码结束了读取",
+      "last_turn": "调用预算只够最后一轮：只允许提交计划或放弃",
+      "invalid": "回复无效",
+      "not_a_call": "回复不是有效的工具调用",
+      "not_offered": "回复调用了本轮没有提供的工具：{{tools}}",
+      "plan": "提交了计划",
+      "ask": "向老师提问",
+      "reads": "决定：{{tools}}"
+    },
+    "plan": {
+      "scripted": "固定步骤计划",
+      "scripted_fallback": "固定步骤计划（模型规划失败后接管）",
+      "slot": "第 {{question}} 题：{{type}}，{{difficulty}}，出自主题 {{topic}}（{{time}}）",
+      "slot_time": "第 {{question}} 题：{{type}}，{{difficulty}}，出自 {{time}}",
+      "slot_bank": "第 {{question}} 题：{{type}}，{{difficulty}}，来自题库",
+      "slot_cited": "第 {{question}} 题：{{type}}，{{difficulty}}，引用 {{n}} 处",
+      "slot_count": "题位数量不对：要 {{expected}} 个，给了 {{got}} 个",
+      "duplicate_ids": "题号有重复",
+      "type_not_selected": "第 {{question}} 题的题型（{{type}}）不是老师选的",
+      "difficulty_out": "第 {{question}} 题的难度（{{difficulty}}）超出老师给的范围",
+      "no_bank": "第 {{question}} 题设成了题库题，但没有挂题库",
+      "bank_item": "第 {{question}} 题引用的题库题不存在或未审核",
+      "same_point": "有两道题用同一种题型考同一个知识点",
+      "coverage": "第 {{questions}} 题都出自主题 {{topic}}；一个主题最多出 {{cap}} 道题，这些题至少要来自 {{need}} 个主题",
+      "same_passage": "第 {{questions}} 题引用的是课上重复的同一段内容，会出成同一道题",
+      "teacher": "老师的意见：{{comment}}",
+      "point_long": "第 {{question}} 题的知识点太长：中文最多 30 字，英文最多 60 个字符",
+      "lesson_point_long": "本节课第 {{index}} 个知识点太长：中文最多 30 字，英文最多 60 个字符"
+    },
+    "check": {
+      "uncited": "引用了工具没有返回过的编号",
+      "accepted": "计划通过检查",
+      "problems": "发现 {{n}} 个问题",
+      "sent_back": "退回给规划修改",
+      "rewrite": "重写第 {{questions}} 题",
+      "no_rewrite_left": "重写次数已用完，问题留给老师审阅时处理"
+    },
+    "question": {
+      "problems": "第 {{question}} 题：{{problems}}"
+    },
+    "dispatch": {
+      "plan": "分 {{n}} 批出题",
+      "rewrite": "分 {{n}} 批重写",
+      "teacher_revise": "按老师的意见分 {{n}} 批重写",
+      "teacher_regenerate": "按老师的要求分 {{n}} 批重新出题",
+      "batch": "第 {{n}} 批：第 {{questions}} 题"
+    },
+    "collect": {
+      "targets": "收齐 {{n}} 道题",
+      "targets_late": "收齐 {{n}} 道题，时间用完了"
+    },
+    "validate": {
+      "clean": "没有发现问题",
+      "problems": "{{n}} 道题有问题"
+    },
+    "critic": {
+      "passed": "答案核对通过",
+      "problems": "发现答案问题",
+      "replan": "退回给规划修改",
+      "mismatch": "盲做得到 {{solved}}，答案给的是 {{key}}",
+      "mismatch_note": "盲做得到 {{solved}}，答案给的是 {{key}}（{{note}}）",
+      "unsure": "第 {{question}} 题：AI 生成的答案可能不准确，请核对。",
+      "unreadable": "复核模型的回复无法读取，答案没有复核"
+    },
+    "draft": {
+      "version": "第 {{n}} 版草稿"
+    },
+    "write": {
+      "failed": "出题失败",
+      "missing": "出题模型漏了这道题",
+      "not_written_time": "没写出来：时间用完了",
+      "not_written_budget": "没写出来：模型调用次数用完了"
+    },
+    "schema": {
+      "maxItems": "{{path}}：最多 {{limit}} 项，现在 {{actual}} 项",
+      "minItems": "{{path}}：至少 {{limit}} 项，现在 {{actual}} 项",
+      "maxLength": "{{path}}：最多 {{limit}} 个字，现在 {{actual}} 个",
+      "minLength": "{{path}}：至少 {{limit}} 个字，现在 {{actual}} 个",
+      "other": "{{path}} 不符合格式要求"
+    },
+    "item": {
+      "empty_stem": "题干是空的",
+      "empty_answer": "答案是空的",
+      "few_options": "选项少于 3 个",
+      "duplicate_letters": "选项字母重复",
+      "answer_not_option": "答案不在选项里",
+      "single_answer": "单选题只能有一个答案",
+      "true_false": "判断题的答案必须是对或错",
+      "no_evidence": "没有引用课堂内容",
+      "leaked_ids": "题目里出现了片段编号",
+      "source_talk": "解析里提到了课堂材料（“{{words}}”）",
+      "type_changed": "题型（{{type}}）和计划（{{planned}}）不一致",
+      "duplicate": "和第 {{question}} 题重复",
+      "missing_many": "缺第 {{questions}} 题",
+      "missing": "这道题没写出来",
+      "stem_talk": "题目问的是课堂本身（“{{words}}”）"
+    },
+    "result": {
+      "topics": "{{n}} 个主题",
+      "no_topics": "没有主题列表",
+      "summary": "摘要 {{n}} 字",
+      "segments": "读到 {{n}} 段",
+      "no_segments": "没有读到内容",
+      "bank_items": "找到 {{n}} 道题库题",
+      "no_bank_items": "题库里没有合适的题",
+      "items": "写好 {{n}} 道题",
+      "items_missing": "写好 {{n}} 道题，缺第 {{missing}} 题",
+      "no_problems": "没有问题",
+      "problems": "{{n}} 个问题"
+    },
+    "show": {
+      "all_topics": "全部主题",
+      "summary": "课堂摘要",
+      "topics": "主题 {{topics}}",
+      "segments": "{{n}} 段指定的片段",
+      "time_range": "{{start}}–{{end}} 的内容",
+      "search": "按关键词搜索（最多 {{k}} 段）",
+      "item_search": "在题库里找题（最多 {{k}} 道）",
+      "generate": "写第 {{questions}} 题，依据 {{n}} 段课堂内容",
+      "revise": "按意见重写第 {{questions}} 题",
+      "validate": "检查 {{n}} 道题"
+    },
+    "tool": {
+      "repeat": "和之前同样的读取，结果没变"
+    },
+    "by": {
+      "agent": "智能体生成",
+      "teacher": "老师修改"
+    },
+    "tidy": {
+      "no_bank": "第 {{question}} 题设成了题库题但没有挂题库，改为新出题",
+      "citations": "第 {{question}} 题的引用只保留片段编号",
+      "trimmed": "题位 {{got}} 个，题目要 {{expected}} 道：保留前 {{expected}} 个",
+      "filled": "题位 {{got}} 个，题目要 {{expected}} 道：用已有知识点换题型补齐",
+      "points": "缺少本节课知识点列表，从各题位取出",
+      "filled_points": "题位 {{got}} 个，题目要 {{expected}} 道：用列表里还没考的知识点补了 {{n}} 个"
+    },
+    "warn": {
+      "time_limit": "时间用完了，之后的检查没有做",
+      "budget": "模型调用次数用完了，之后的检查没有做",
+      "critic_skipped": "模型调用次数用完了，没有做答案核对"
+    },
+    "note": {
+      "fallback": "改用固定步骤计划：{{reason}}",
+      "plan_invalid": "计划有 {{n}} 个问题，无法使用"
+    },
+    "edit": {
+      "empty": "草稿至少要有一道题",
+      "field": "第 {{question}} 题的“{{field}}”不符合要求",
+      "slot": "第 {{question}} 题的题号不认识或重复"
+    }
+  },
+  "materials": {
+    "title": "资料库",
+    "transcriptTitle": "上传课堂转写",
+    "transcriptHint": "不在 Smart Classroom 里的课，可以上传它的转写来出题。转写文件每行以 [开始秒-结束秒] 开头，和 Smart Classroom 的 transcription_ts.txt 格式相同。",
+    "file": {
+      "transcript_ts": "带时间戳的转写（.txt）",
+      "summary": "课堂摘要（.md，可选）",
+      "topics": "主题列表（.json，可选）"
+    },
+    "sessionId": "课程编号",
+    "subject": "学科",
+    "grade": "年级",
+    "date": "日期",
+    "language": "授课语言",
+    "upload": "上传",
+    "itemTitle": "添加题目到题库",
+    "itemHint": "题库里的题目在出题时可以直接复用。这里添加的题目默认为已审核。",
+    "qtype": "题型",
+    "difficulty": "难度",
+    "knowledgePoints": "知识点（用逗号或顿号分隔）",
+    "addItem": "添加",
+    "uploading": "正在上传…",
+    "uploaded": "已添加到资料库。",
+    "uploadFailed": "上传失败：{{reason}}",
+    "stillRunning": "导入还没完成，稍后刷新资料列表查看。",
+    "library": "资料列表",
+    "search": "按标题或内容搜索",
+    "empty": "没有资料。",
+    "delete": "删除",
+    "confirmDelete": "删除“{{title}}”？删除后不能恢复。",
+    "kind": {
+      "all": "全部类型",
+      "sc.session": "课堂",
+      "core.item": "题目",
+      "core.assessment": "作业 / 小测"
+    }
+  },
+  "outcome": {
+    "completed": "已完成",
+    "import_failed": "课程导入失败",
+    "input_missing": "缺少必需的输入，比如这节课没有转写",
+    "abstained": "智能体认为这节课不适合出题",
+    "planner_exhausted": "规划用完了轮次或调用次数",
+    "planner_invalid_output": "规划模型的回复无法使用",
+    "planner_no_progress": "规划模型一直读不到新内容",
+    "plan_invalid": "没能做出可用的计划",
+    "budget_exhausted": "模型调用次数用完了",
+    "timeout": "超过了时间上限",
+    "infrastructure": "服务出错（例如 Smart Classroom 没有响应），可以重试",
+    "rejected": "老师放弃了",
+    "cancelled": "已取消",
+    "expired": "已过期"
   }
 }

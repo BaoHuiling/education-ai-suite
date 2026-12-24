@@ -4,8 +4,11 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, type Artifact, type Interrupt, type Item } from '../api'
-import { classTimes } from '../format'
+import { classTimes, clock } from '../format'
 import { saveFile } from '../platform'
+import { asMsg } from '../msg'
+import { say } from '../steptext'
+import LessonPoints from './LessonPoints'
 
 const EDITABLE = ['slot_id', 'type', 'stem', 'options', 'answer', 'explanation', 'knowledge_point', 'difficulty'] as const
 
@@ -23,9 +26,16 @@ function ItemCard({ item, n, artifact, children }: { item: Item; n: number; arti
       <p className="stem">{item.stem}</p>
       {item.options?.length ? <ul className="options">{item.options.map((o, i) => <li key={i}>{o}</li>)}</ul> : null}
       <div className="key">
+        {item.knowledge_point && <div><b>{t('review.knowledgePoint')}:</b> {item.knowledge_point}</div>}
         <div><b>{t('review.answerKey')}:</b> {item.answer}</div>
         {item.explanation && <div><b>{t('review.explanation')}:</b> {item.explanation}</div>}
         {item.evidence?.length ? <div className="muted"><b>{t('review.fromClass')}:</b> {classTimes(item.evidence, artifact.evidence)}</div> : null}
+        {item.excerpts?.length ? (
+          <details className="excerpts">
+            <summary>{t('review.excerpts')}</summary>
+            {item.excerpts.map((e) => <p key={e.seg_id}><span className="muted">{clock(e.start_s)}–{clock(e.end_s)}</span> {e.text}</p>)}
+          </details>
+        ) : null}
       </div>
       {children}
     </article>
@@ -60,6 +70,7 @@ export function DraftView({ artifactId, version, formats }: { artifactId: string
   return (
     <section className="panel">
       <h3>{art.title} <span className="muted">· {t('mission.version')} {art.version}</span></h3>
+      <LessonPoints points={art.content?.plan?.lesson_knowledge_points} chosen={(art.content?.items ?? []).map((i) => i.knowledge_point)} />
       {(art.content?.items ?? []).map((it, i) => <ItemCard key={it.slot_id} item={it} n={i + 1} artifact={art} />)}
       <ExportButtons artifact={art} formats={formats} />
     </section>
@@ -96,11 +107,14 @@ export function DraftReview({ interrupt, formats, busy, onAction }: ReviewProps)
     <section className="panel">
       <h3>{t('interruptKind.output_review')} <span className="muted">· {t('mission.version')} {art.version}</span></h3>
       {[...(interrupt.edit_problems ?? [])].length ? (
-        <div className="callout fail"><ul>{interrupt.edit_problems!.map((p, i) => <li key={i}>{p}</li>)}</ul></div>
+        <div className="callout fail"><ul>{interrupt.edit_problems!.map((p, i) =>
+          <li key={i}>{say(t, asMsg(interrupt.edit_problems_msgs?.[i]), p)}</li>)}</ul></div>
       ) : null}
       {interrupt.warnings?.length ? (
-        <div className="callout fix"><b>{t('review.warnings')}</b><ul>{interrupt.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div>
+        <div className="callout fix"><b>{t('review.warnings')}</b><ul>{interrupt.warnings.map((w, i) =>
+          <li key={i}>{say(t, asMsg(interrupt.warnings_msgs?.[i]), w)}</li>)}</ul></div>
       ) : null}
+      <LessonPoints points={art.content?.plan?.lesson_knowledge_points} chosen={items.map((i) => i.knowledge_point)} />
 
       {mode === 'edit' ? edits.map((it, i) => (
         <article className="item editing" key={it.slot_id}>
@@ -111,6 +125,8 @@ export function DraftReview({ interrupt, formats, busy, onAction }: ReviewProps)
             <label className="field wide"><span>{t('review.options')}</span>
               <textarea rows={4} value={it.options.join('\n')} onChange={(e) => change(i, { options: e.target.value.split('\n') })} /></label>
           ) : null}
+          <label className="field wide"><span>{t('review.knowledgePoint')}</span>
+            <input value={it.knowledge_point ?? ''} onChange={(e) => change(i, { knowledge_point: e.target.value })} /></label>
           <label className="field wide"><span>{t('review.answerKey')}</span>
             <input value={it.answer} onChange={(e) => change(i, { answer: e.target.value })} /></label>
           <label className="field wide"><span>{t('review.explanation')}</span>

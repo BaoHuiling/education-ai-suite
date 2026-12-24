@@ -14,15 +14,14 @@
     "scDown": "Smart Classroom is not running. Open Smart Classroom first; this agent becomes available by itself once it has started.",
     "scNotReady": "Smart Classroom is starting or not ready yet; this agent becomes available by itself once it is.",
     "reviews": "Waiting for your review",
-    "noReviews": "Nothing to review right now.",
-    "recent": "Recent missions",
     "noMissions": "No missions yet.",
-    "open": "Open"
+    "missions": "Missions",
+    "pickOne": "Pick a mission on the left to see it, or start a new one from an agent."
   },
   "status": {
     "queued": "Queued",
     "running": "Running",
-    "waiting": "Waiting for teacher",
+    "waiting": "To review",
     "succeeded": "Done",
     "failed": "Failed",
     "cancelled": "Cancelled"
@@ -123,6 +122,9 @@
     "answerKey": "Answer",
     "explanation": "Explanation",
     "fromClass": "From the class",
+    "knowledgePoint": "Knowledge point",
+    "lessonKnowledgePoints": "What the class taught",
+    "excerpts": "What was said in class",
     "teacherEdited": "Edited by teacher",
     "fromBank": "Item bank",
     "options": "Options (one per line)",
@@ -140,5 +142,256 @@
     "basic": "Basic",
     "medium": "Medium",
     "advanced": "Advanced"
+  },
+  "tool": {
+    "session_get_segments": "Read class segments",
+    "session_search_transcript": "Search the class",
+    "session_get_topics": "Read topic list",
+    "session_get_summary": "Read class summary",
+    "item_search": "Search item bank",
+    "item_generate": "Write questions",
+    "item_revise": "Rewrite with feedback",
+    "assessment_validate": "Check questions",
+    "material_query": "Find materials",
+    "material_search": "Search materials",
+    "material_read": "Read material",
+    "finish_plan": "Submit plan",
+    "abstain": "Give up",
+    "ask_teacher": "Ask the teacher"
+  },
+  "role": {
+    "planner": "Planning model",
+    "writer": "Question writer",
+    "critic": "Checking model"
+  },
+  "log": {
+    "sep": "; ",
+    "reason": {
+      "planner_exhausted": "planning used up its turns or call budget",
+      "planner_invalid_output": "the model's replies were not valid tool calls",
+      "planner_no_progress": "the model kept reading without finding anything new",
+      "plan_invalid": "the plan still had problems after it was sent back"
+    },
+    "error": {
+      "invalid_args": "wrong arguments",
+      "tool_not_allowed": "tool not offered",
+      "tool_unavailable": "tool unavailable",
+      "tool_timeout": "timed out",
+      "tool_failed": "failed",
+      "unknown_topic": "no such topic",
+      "invalid_model_output": "the model's reply was malformed",
+      "not_available": "not available",
+      "precondition_failed": "condition not met"
+    },
+    "admit": {
+      "inputs": "{{n}} inputs"
+    },
+    "planner": {
+      "fallback": "Fixed-step plan takes over",
+      "fallback_why": "{{reason}}; the fixed-step plan takes over",
+      "reading_ended": "The last reads found nothing new, so the code ended the reading",
+      "last_turn": "The budget allows one more turn: only submitting a plan or giving up",
+      "invalid": "Invalid reply",
+      "not_a_call": "The reply was not a valid tool call",
+      "not_offered": "The reply called a tool not offered in this turn: {{tools}}",
+      "plan": "Proposed a plan",
+      "ask": "Asked the teacher",
+      "reads": "Decided: {{tools}}"
+    },
+    "plan": {
+      "scripted": "Fixed-step plan",
+      "scripted_fallback": "Fixed-step plan (after the model's planning failed)",
+      "slot": "Question {{question}}: {{type}}, {{difficulty}}, from topic {{topic}} ({{time}})",
+      "slot_time": "Question {{question}}: {{type}}, {{difficulty}}, from {{time}}",
+      "slot_bank": "Question {{question}}: {{type}}, {{difficulty}}, from the item bank",
+      "slot_cited": "Question {{question}}: {{type}}, {{difficulty}}, {{n}} citations",
+      "slot_count": "Wrong number of questions: {{expected}} needed, {{got}} given",
+      "duplicate_ids": "Question numbers repeat",
+      "type_not_selected": "Question {{question}}: the teacher did not choose this type ({{type}})",
+      "difficulty_out": "Question {{question}}: difficulty {{difficulty}} is outside the teacher's range",
+      "no_bank": "Question {{question}} is set to come from the item bank, but no bank is attached",
+      "bank_item": "Question {{question}} uses a bank item that does not exist or is not approved",
+      "same_point": "Two questions test the same knowledge point with the same type",
+      "coverage": "Questions {{questions}} all come from topic {{topic}}; at most {{cap}} may come from one topic, so they need at least {{need}} topics",
+      "same_passage": "Questions {{questions}} cite the same passage said twice in class and would become the same question",
+      "teacher": "The teacher's comment: {{comment}}",
+      "point_long": "Question {{question}}: the knowledge point is too long (at most 30 Chinese or 60 Latin characters)",
+      "lesson_point_long": "Lesson knowledge point {{index}} is too long (at most 30 Chinese or 60 Latin characters)"
+    },
+    "check": {
+      "uncited": "Cites an ID that no tool returned",
+      "accepted": "Plan passed the checks",
+      "problems": "{{n}} problems found",
+      "sent_back": "Sent back for planning again",
+      "rewrite": "Rewrite question {{questions}}",
+      "no_rewrite_left": "No rewrites left: the problems go to the teacher's review"
+    },
+    "question": {
+      "problems": "Question {{question}}: {{problems}}"
+    },
+    "dispatch": {
+      "plan": "Writing in {{n}} batches",
+      "rewrite": "Rewriting in {{n}} batches",
+      "teacher_revise": "Rewriting with the teacher's comments in {{n}} batches",
+      "teacher_regenerate": "Writing again for the teacher in {{n}} batches",
+      "batch": "Batch {{n}}: question {{questions}}"
+    },
+    "collect": {
+      "targets": "{{n}} questions collected",
+      "targets_late": "{{n}} questions collected; time ran out"
+    },
+    "validate": {
+      "clean": "No problems found",
+      "problems": "{{n}} questions have problems"
+    },
+    "critic": {
+      "passed": "Answers check out",
+      "problems": "Answer problems found",
+      "replan": "Sent back for planning again",
+      "mismatch": "Solving it gave {{solved}}, but the answer key says {{key}}",
+      "mismatch_note": "Solving it gave {{solved}}, but the answer key says {{key}} ({{note}})",
+      "unsure": "Question {{question}}: the AI-generated answer may be inaccurate; please check it.",
+      "unreadable": "The checker reply could not be read; answers were not double-checked"
+    },
+    "draft": {
+      "version": "Draft version {{n}}"
+    },
+    "write": {
+      "failed": "Writing failed",
+      "missing": "The writer left this question out",
+      "not_written_time": "Not written: time ran out",
+      "not_written_budget": "Not written: model calls ran out"
+    },
+    "schema": {
+      "maxItems": "{{path}}: at most {{limit}} items, {{actual}} given",
+      "minItems": "{{path}}: at least {{limit}} items, {{actual}} given",
+      "maxLength": "{{path}}: at most {{limit}} characters, {{actual}} given",
+      "minLength": "{{path}}: at least {{limit}} characters, {{actual}} given",
+      "other": "{{path}} is not in the expected format"
+    },
+    "item": {
+      "empty_stem": "The question text is empty",
+      "empty_answer": "The answer is empty",
+      "few_options": "Fewer than 3 options",
+      "duplicate_letters": "Option letters repeat",
+      "answer_not_option": "The answer is not one of the options",
+      "single_answer": "A single-choice question needs exactly one answer",
+      "true_false": "A true/false answer must be true or false",
+      "no_evidence": "No class content cited",
+      "leaked_ids": "The question shows segment IDs",
+      "source_talk": "The explanation refers to the class material (“{{words}}”)",
+      "type_changed": "Type {{type}} differs from the plan ({{planned}})",
+      "duplicate": "Same as question {{question}}",
+      "missing_many": "Question {{questions}} missing",
+      "missing": "This question was not written",
+      "stem_talk": "The question asks about the class itself (“{{words}}”)"
+    },
+    "result": {
+      "topics": "{{n}} topics",
+      "no_topics": "no topic list",
+      "summary": "summary, {{n}} characters",
+      "segments": "{{n}} segments read",
+      "no_segments": "nothing found",
+      "bank_items": "{{n}} bank items found",
+      "no_bank_items": "no matching bank items",
+      "items": "{{n}} questions written",
+      "items_missing": "{{n}} questions written, question {{missing}} missing",
+      "no_problems": "no problems",
+      "problems": "{{n}} problems"
+    },
+    "show": {
+      "all_topics": "all topics",
+      "summary": "class summary",
+      "topics": "topic {{topics}}",
+      "segments": "{{n}} chosen segments",
+      "time_range": "{{start}}–{{end}}",
+      "search": "keyword search (up to {{k}} segments)",
+      "item_search": "search the item bank (up to {{k}})",
+      "generate": "write question {{questions}} from {{n}} class segments",
+      "revise": "rewrite question {{questions}} with feedback",
+      "validate": "check {{n}} questions"
+    },
+    "tool": {
+      "repeat": "same read as before, nothing new"
+    },
+    "by": {
+      "agent": "written by the agent",
+      "teacher": "edited by the teacher"
+    },
+    "tidy": {
+      "no_bank": "Question {{question}} was set to come from the item bank, but no bank is attached: made a new question",
+      "citations": "Question {{question}}: citations reduced to segment IDs",
+      "trimmed": "{{got}} slots for {{expected}} questions: kept the first {{expected}}",
+      "filled": "{{got}} slots for {{expected}} questions: added the rest on the same knowledge points with other question types",
+      "points": "The list of knowledge points was missing: taken from the slots",
+      "filled_points": "{{got}} slots for {{expected}} questions: added {{n}} on knowledge points not yet tested"
+    },
+    "warn": {
+      "time_limit": "Time ran out; the later checks were skipped",
+      "budget": "Model calls ran out; the later checks were skipped",
+      "critic_skipped": "Model calls ran out; the answers were not double-checked"
+    },
+    "note": {
+      "fallback": "Fixed-step plan takes over: {{reason}}",
+      "plan_invalid": "The plan has {{n}} problems and cannot be used"
+    },
+    "edit": {
+      "empty": "The draft needs at least one question",
+      "field": "Question {{question}}: “{{field}}” is not valid",
+      "slot": "Question {{question}}: unknown or repeated question number"
+    }
+  },
+  "materials": {
+    "title": "Materials",
+    "transcriptTitle": "Upload a class transcript",
+    "transcriptHint": "For a class that is not in Smart Classroom, upload its transcript to make questions from it. Each line starts with [start-end] in seconds, like Smart Classroom's transcription_ts.txt.",
+    "file": {
+      "transcript_ts": "Timed transcript (.txt)",
+      "summary": "Class summary (.md, optional)",
+      "topics": "Topic list (.json, optional)"
+    },
+    "sessionId": "Class ID",
+    "subject": "Subject",
+    "grade": "Grade",
+    "date": "Date",
+    "language": "Language of the class",
+    "upload": "Upload",
+    "itemTitle": "Add a question to the item bank",
+    "itemHint": "Questions in the item bank can be reused when questions are made. Questions added here are approved.",
+    "qtype": "Question type",
+    "difficulty": "Difficulty",
+    "knowledgePoints": "Knowledge points (separated by commas)",
+    "addItem": "Add",
+    "uploading": "Uploading…",
+    "uploaded": "Added to the materials.",
+    "uploadFailed": "Upload failed: {{reason}}",
+    "stillRunning": "The import has not finished yet; refresh the list later.",
+    "library": "All materials",
+    "search": "Search titles and text",
+    "empty": "No materials.",
+    "delete": "Delete",
+    "confirmDelete": "Delete “{{title}}”? This cannot be undone.",
+    "kind": {
+      "all": "All types",
+      "sc.session": "Class",
+      "core.item": "Question",
+      "core.assessment": "Homework / quiz"
+    }
+  },
+  "outcome": {
+    "completed": "Completed",
+    "import_failed": "The class could not be imported",
+    "input_missing": "A required input is missing, e.g. the class has no transcript",
+    "abstained": "The agent found nothing in this class to ask about",
+    "planner_exhausted": "Planning used up its turns or model calls",
+    "planner_invalid_output": "The planning model's replies could not be used",
+    "planner_no_progress": "The planning model kept reading nothing new",
+    "plan_invalid": "No usable plan could be made",
+    "budget_exhausted": "Model calls ran out",
+    "timeout": "The time limit was reached",
+    "infrastructure": "A service failed (e.g. Smart Classroom did not answer); you can retry",
+    "rejected": "Rejected by the teacher",
+    "cancelled": "Cancelled",
+    "expired": "Expired"
   }
 }

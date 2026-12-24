@@ -108,7 +108,8 @@ export default function MissionPage({ id, locale }: { id: string; locale: Locale
           {mission.outcome && mission.status !== 'succeeded' && (
             <section className="panel">
               <h3>{t('mission.outcome')}</h3>
-              <p><b>{mission.outcome.code}</b>: {mission.outcome.message}</p>
+              <p>{t(`outcome.${mission.outcome.code}`, { defaultValue: mission.outcome.code })}</p>
+              {mission.outcome.message && <p className="muted">{mission.outcome.message}</p>}
             </section>
           )}
         </aside>

@@ -3,6 +3,7 @@
 // Turns the mission's event stream (contracts §2.5) into the steps of the step log. Pure: the same
 // events always give the same steps, so a reload or a reconnect rebuilds the same timeline.
 import type { MissionEvent } from './api'
+import { asMsg, type Msg } from './msg'
 
 export type StepKind = 'llm' | 'code' | 'interrupt' | 'milestone'
 export type Tone = 'normal' | 'fix' | 'fail' | 'ok'
@@ -11,8 +12,10 @@ export interface ToolCall {
   callId: string
   tool: string
   display: string
+  displayMsg?: Msg | null
   ok?: boolean
   summary?: string
+  summaryMsg?: Msg | null
   error?: string
   refs: number
 }
@@ -34,7 +37,9 @@ export interface Step {
   startedAt?: string
   finishedAt?: string
   summary: string
+  summaryMsg?: Msg | null
   details: string[]
+  detailMsgs?: (Msg | null)[]       // aligned with details; null where a line has no message code
   tools: ToolCall[]
   models: ModelCall[]
   tone: Tone
@@ -99,14 +104,20 @@ export function buildTimeline(events: MissionEvent[]): Timeline {
         if (!step) break
         const summary = String(d.summary ?? '')
         const details = Array.isArray(d.details) ? d.details.map(String) : []
+        const msgs = details.map((_, i) => asMsg(Array.isArray(d.details_msgs) ? d.details_msgs[i] : null))
         if (step.runs) {
-          step.summary = [step.summary, summary].filter(Boolean).join('; ')
+          // parallel runs repeat the same summary; one sentence for all of them reads better
+          if (!step.summary) { step.summary = summary; step.summaryMsg = asMsg(d.summary_msg) }
+          else if (summary && summary !== step.summary) { step.summary = `${step.summary}; ${summary}`; step.summaryMsg = null }
           step.details.push(...details)
+          step.detailMsgs = [...(step.detailMsgs ?? []), ...msgs]
           step.running = (step.running ?? 1) - 1
           if (step.running > 0) break
         } else {
           step.summary = summary
+          step.summaryMsg = asMsg(d.summary_msg)
           step.details = details
+          step.detailMsgs = msgs
         }
         step.state = 'done'
         step.finishedAt = e.ts
@@ -115,7 +126,8 @@ export function buildTimeline(events: MissionEvent[]): Timeline {
         break
       }
       case 'tool.called': {
-        const call: ToolCall = { callId: String(d.call_id), tool: String(d.tool), display: String(d.display ?? ''), refs: 0 }
+        const call: ToolCall = { callId: String(d.call_id), tool: String(d.tool), display: String(d.display ?? ''),
+          displayMsg: asMsg(d.display_msg), refs: 0 }
         calls.set(call.callId, call)
         ;(open() ?? steps[steps.length - 1])?.tools.push(call)
         break
@@ -125,6 +137,7 @@ export function buildTimeline(events: MissionEvent[]): Timeline {
         if (!call) break
         call.ok = Boolean(d.ok)
         call.summary = String(d.summary ?? '')
+        call.summaryMsg = asMsg(d.summary_msg)
         call.error = d.error?.code
         call.refs = Array.isArray(d.refs) ? d.refs.length : 0
         break
@@ -139,9 +152,11 @@ export function buildTimeline(events: MissionEvent[]): Timeline {
       }
       case 'interrupt.opened': {
         const itr = d.interrupt ?? {}
+        const texts = [...(itr.problems ?? []), ...(itr.warnings ?? [])].map(String)
+        const codes = [...(itr.problems ?? []).map((_: unknown, i: number) => itr.problems_msgs?.[i]),
+          ...(itr.warnings ?? []).map((_: unknown, i: number) => itr.warnings_msgs?.[i])].map(asMsg)
         steps.push({ key: `i${e.seq}`, phase: String(itr.kind ?? d.phase ?? 'interrupt'), kind: 'interrupt', state: 'waiting',
-          startedAt: e.ts, summary: '', details: [...(itr.problems ?? []), ...(itr.warnings ?? [])].map(String),
-          tools: [], models: [], tone: 'normal' })
+          startedAt: e.ts, summary: '', details: texts, detailMsgs: codes, tools: [], models: [], tone: 'normal' })
         break
       }
       case 'interrupt.resolved': {
@@ -158,7 +173,13 @@ export function buildTimeline(events: MissionEvent[]): Timeline {
           summary: `v${d.version}`, details: [String(d.by ?? 'agent')], tools: [], models: [], tone: 'ok' })
         break
       case 'log':
-        if (d.level === 'warning' || d.level === 'error') (open() ?? steps[steps.length - 1])?.details.push(String(d.message))
+        if (d.level === 'warning' || d.level === 'error') {
+          const step = open() ?? steps[steps.length - 1]
+          if (step) {
+            step.detailMsgs = [...(step.detailMsgs ?? step.details.map(() => null)), asMsg(d.msg)]
+            step.details.push(String(d.message))
+          }
+        }
         break
       case 'mission.status':
         t.status = String(d.status)

@@ -4,6 +4,7 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { duration } from '../format'
+import { say } from '../steptext'
 import { seconds, type Step, type Timeline as TL } from '../timeline'
 
 function StepCard({ step, live }: { step: Step; live: boolean }) {
@@ -17,8 +18,7 @@ function StepCard({ step, live }: { step: Step; live: boolean }) {
         <div className="step-head">
           {step.kind !== 'milestone' && <span className={`kind kind-${step.kind}`}>{t(`kind.${step.kind}`)}</span>}
           <span className="step-title">{label}{step.round ? ` · ${step.round}` : ''}{step.runs ? ` ×${step.runs}` : ''}</span>
-          {step.kind === 'milestone' && step.summary && <span className="step-summary">{step.summary}</span>}
-          {step.kind !== 'milestone' && step.summary && <span className="step-summary">{step.summary}</span>}
+          {step.summary && <span className="step-summary">{say(t, step.summaryMsg, step.summary)}</span>}
           <span className="step-time">
             {step.state === 'active' && live ? <span className="spinner" /> : duration(took)}
           </span>
@@ -30,10 +30,13 @@ function StepCard({ step, live }: { step: Step; live: boolean }) {
         {step.tools.length > 0 && (
           <ul className="calls">
             {step.tools.map((c) => (
-              <li key={c.callId} className={c.ok === false ? 'call call-failed' : 'call'}>
-                <code>{c.tool}</code>
-                {c.display && <span className="call-args">{c.display}</span>}
-                {c.summary !== undefined && <span className="call-result">→ {c.summary}{c.error ? ` (${c.error})` : ''}</span>}
+              <li key={c.callId} className={c.ok === false ? 'call call-failed' : 'call'} title={c.tool}>
+                <span className="call-tool">{t(`tool.${c.tool}`, { defaultValue: c.tool })}</span>
+                {c.display && <span className="call-args">{say(t, c.displayMsg, c.display)}</span>}
+                {c.summary !== undefined && (
+                  <span className="call-result">→ {say(t, c.summaryMsg, c.summary)}
+                    {c.error ? ` (${t(`log.error.${c.error}`, { defaultValue: c.error })})` : ''}</span>
+                )}
               </li>
             ))}
           </ul>
@@ -41,19 +44,18 @@ function StepCard({ step, live }: { step: Step; live: boolean }) {
         {step.models.length > 0 && (
           <ul className="models">
             {step.models.map((m, i) => (
-              <li key={i}>
-                <span className="model-role">{m.role.split('/').pop()}</span>
+              <li key={i} title={m.promptTokens !== null && m.completionTokens !== null
+                ? t('mission.tokens', { prompt: m.promptTokens.toLocaleString(), completion: m.completionTokens.toLocaleString() })
+                : undefined}>
+                <span className="model-role">{t(`role.${m.role.split('/').pop()}`, { defaultValue: m.role.split('/').pop() })}</span>
                 <span>{duration(m.latencyMs / 1000)}</span>
-                {m.promptTokens !== null && m.completionTokens !== null && (
-                  <span>{t('mission.tokens', { prompt: m.promptTokens.toLocaleString(), completion: m.completionTokens.toLocaleString() })}</span>
-                )}
                 {m.finishReason && m.finishReason !== 'stop' && m.finishReason !== 'tool_calls' && <span className="warn">{m.finishReason}</span>}
               </li>
             ))}
           </ul>
         )}
         {step.details.length > 0 && step.kind !== 'milestone' && (
-          <ul className="details">{step.details.map((d, i) => <li key={i}>{d}</li>)}</ul>
+          <ul className="details">{step.details.map((d, i) => <li key={i}>{say(t, step.detailMsgs?.[i], d)}</li>)}</ul>
         )}
       </div>
     </li>

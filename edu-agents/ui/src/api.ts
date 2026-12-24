@@ -39,14 +39,22 @@ export interface Interrupt {
   kind: 'plan_review' | 'output_review' | 'input_request'
   prompt: Text
   actions: string[]
-  plan?: { slots?: PlanSlot[] }
+  plan?: Plan
   problems?: string[]
+  problems_msgs?: unknown[] | null        // message codes aligned with problems (steptext.ts)
   artifact?: { artifact_id: string; version: number }
   warnings?: string[]
+  warnings_msgs?: unknown[] | null
   edit_problems?: string[]
+  edit_problems_msgs?: unknown[] | null
   options?: string[]
   why?: string
   round?: number
+}
+
+export interface Plan {
+  lesson_knowledge_points?: string[]
+  slots?: PlanSlot[]
 }
 
 export interface PlanSlot {
@@ -110,8 +118,17 @@ export interface Item {
   knowledge_point?: string
   difficulty?: string
   evidence?: string[]
+  excerpts?: Excerpt[]
   bank_item_id?: string
   teacher_edited?: boolean
+}
+
+/** What was said in class around a cited segment: the text the writer saw. */
+export interface Excerpt {
+  seg_id: string
+  start_s: number
+  end_s: number
+  text: string
 }
 
 export interface Artifact {
@@ -120,7 +137,7 @@ export interface Artifact {
   title: string
   fields: Record<string, unknown>
   evidence: EvidenceRef[]
-  content: { items?: Item[]; plan?: unknown } | null
+  content: { items?: Item[]; plan?: Plan } | null
 }
 
 export interface MissionEvent {
@@ -139,10 +156,11 @@ export class ApiError extends Error {
 const BASE = '/api/v1'
 
 async function call<T>(method: string, path: string, body?: unknown, accept = 'application/json'): Promise<T> {
+  const form = body instanceof FormData        // multipart: the browser sets the boundary
   const res = await fetch(`${BASE}${path}`, {
     method,
-    headers: { Accept: accept, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: { Accept: accept, ...(body !== undefined && !form ? { 'Content-Type': 'application/json' } : {}) },
+    body: body === undefined ? undefined : form ? body : JSON.stringify(body),
   })
   if (!res.ok) {
     let err: { code?: string; message?: string; details?: unknown } = {}
@@ -152,6 +170,24 @@ async function call<T>(method: string, path: string, body?: unknown, accept = 'a
     throw new ApiError(res.status, err.code ?? 'http_error', err.message ?? `${res.status} ${res.statusText}`, err.details)
   }
   return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+/** One stored material (contracts §3.1), as the materials list returns it. */
+export interface Material {
+  id: string
+  type: string
+  version: number
+  title: string
+  fields: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+export interface ImportRecord {
+  id: string
+  status: 'running' | 'done' | 'failed'
+  material_id?: string | null
+  error?: string | null
 }
 
 export const api = {
@@ -170,6 +206,14 @@ export const api = {
     call<{ events: MissionEvent[]; next_after: number }>('GET', `/missions/${id}/events?after=${after}`),
   artifact: (id: string, version?: number) =>
     call<Artifact>('GET', version ? `/artifacts/${id}/versions/${version}` : `/artifacts/${id}`),
+  materials: (type?: string, q?: string) => {
+    const qs = new URLSearchParams({ limit: '100', ...(type ? { type } : {}), ...(q ? { q } : {}) })
+    return call<{ items: Material[] }>('GET', `/materials?${qs}`)
+  },
+  /** multipart: `type`, one file part per file role, `title`, `fields` (JSON). */
+  upload: (form: FormData) => call<{ import_id: string; status: string }>('POST', '/materials', form),
+  importRecord: (id: string) => call<ImportRecord>('GET', `/imports/${id}`),
+  deleteMaterial: (id: string) => call<void>('DELETE', `/materials/${id}`),
   scSessions: (source?: string) =>
     call<{ source: string; sources: string[]; items: ScSession[] }>('GET', `/sc-sessions${source ? `?source=${encodeURIComponent(source)}` : ''}`),
   export: async (artifactId: string, format: string, version: number): Promise<{ name: string; bytes: Uint8Array }> => {
