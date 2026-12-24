@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .errors import PackError
 from .loading import load_package, package_name, resolve
 from .models import LocatorKind
+from .util import schema_error
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ class MaterialType:
     def validate_fields(self, fields: dict[str, Any], *, partial: bool = False) -> list[str]:
         """Schema problems; ``partial``: missing required fields are not problems (the extractor may add them)."""
         validator = jsonschema.Draft202012Validator(self.fields_schema)
-        return [f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}" for e in validator.iter_errors(fields)
+        return [schema_error(e) for e in validator.iter_errors(fields)
                 if not (partial and e.validator == "required" and not e.absolute_path)]
 
     def public(self) -> dict[str, Any]:

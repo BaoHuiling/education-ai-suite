@@ -25,6 +25,7 @@ from .runtime.types import (
     WorkRequest,
     WorkResult,
 )
+from .steplog import question_numbers, say
 from .tools import Cost, ToolContext, ToolResult, ToolSpec, failed
 from .tools.builtin import check_item, parse_json
 from .types_registry import Extracted
@@ -33,5 +34,5 @@ __all__ = [
     "AgentHooks", "ArtifactDraft", "Candidate", "ChatRequest", "ChatResult", "Cost", "Critique", "Ctx",
     "DOCX_MIME", "DefaultHooks", "DocxWriter", "EvidenceRef", "Extracted", "HookError", "InvalidEdit", "Locator", "Material", "MaterialRef",
     "MissionRequest", "Need", "Start", "ToolContext", "ToolResult", "ToolSpec", "WorkItem", "WorkRequest",
-    "WorkResult", "check_item", "failed", "parse_json",
+    "WorkResult", "check_item", "failed", "parse_json", "question_numbers", "say",
 ]

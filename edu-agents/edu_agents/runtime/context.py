@@ -17,6 +17,7 @@ from ..errors import BudgetExhausted, HookError, InfrastructureError, InvalidEdi
 from ..llm import ChatRequest, ChatResult, LLMCapabilities
 from ..models import EvidenceRef, Material, MaterialRef
 from ..retrieval import ReadOnlyRetrieval
+from ..steplog import coded
 from ..tools import ReadOnlyStore, ToolContext, ToolResult
 from ..tools.executor import ToolExecutor
 from ..util import digest
@@ -260,4 +261,5 @@ class Ctx:
             raise HookError(f"hook {hook} returned an invalid {model.__name__}") from exc
 
     def log(self, message: str, level: str = "info") -> None:
-        self.deps.emit("log", {"level": level, "message": message[:500]})
+        msg = coded(message)
+        self.deps.emit("log", {"level": level, "message": message[:500], **({"msg": msg} if msg else {})})

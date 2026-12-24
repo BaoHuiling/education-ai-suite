@@ -50,3 +50,18 @@ def loads(text: str | None, default: Any = None) -> Any:
     if text is None or text == "":
         return default
     return json.loads(text)
+
+
+_SIZE = {"maxItems": ("at most", "items"), "minItems": ("at least", "items"),
+         "maxLength": ("at most", "characters"), "minLength": ("at least", "characters")}
+
+
+def schema_error(e: Any) -> str:
+    """One jsonschema error as ``path: problem``, naming the broken size limit ("is too long" names none)."""
+    from .steplog import say
+    where = "/".join(map(str, e.absolute_path)) or "<root>"
+    if e.validator in _SIZE:
+        word, unit = _SIZE[e.validator]
+        return say(f"schema.{e.validator}", f"{where}: {word} {e.validator_value} {unit}, not {len(e.instance)}",
+                   path=where, limit=e.validator_value, actual=len(e.instance))
+    return say("schema.other", f"{where}: {e.message}", path=where)

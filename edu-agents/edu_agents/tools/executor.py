@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import contextvars
 import json
 import logging
 from collections.abc import Callable
@@ -13,6 +14,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..errors import BudgetExhausted, InfrastructureError
+from ..steplog import coded, say
 from ..util import digest, new_id
 from . import ToolContext, ToolResult, ToolSpec, failed
 
@@ -57,8 +59,10 @@ class ToolExecutor:
                 return self._finish(name, call_id, "-", failed("invalid_args", "arguments are not valid JSON"))
         args = args or {}
         args_digest = digest({"tool": name, "args": args})
-        self.emit("tool.called", {"tool": name, "call_id": call_id, "args_digest": args_digest,
-                                  "display": self._display(name, args)})
+        display = self._display(name, args)
+        msg = coded(display)
+        self.emit("tool.called", {"tool": name, "call_id": call_id, "args_digest": args_digest, "display": display,
+                                  **({"display_msg": msg} if msg else {})})
 
         # 1. allowlist and availability
         spec = self.registry.get(name)
@@ -87,14 +91,16 @@ class ToolExecutor:
             if cached is not None:
                 result = ToolResult.from_public(cached)
                 result.progress = False
-                result.summary = f"{result.summary} (repeat)"
+                result.summary = say("tool.repeat", f"{result.summary} (repeat)")
                 return self._finish(name, call_id, args_digest, result)
         # 6. run with a timeout; a tool exception becomes an observation, infrastructure errors propagate
         try:
             if spec.side_effect == "model":
                 result = spec.run(self.ctx, parsed)    # bounded by the provider's own timeout
             else:
-                result = _POOL.submit(spec.run, self.ctx, parsed).result(timeout=spec.timeout_s)
+                # the copied context shares the node's step-log codes with the worker thread
+                result = _POOL.submit(contextvars.copy_context().run, spec.run, self.ctx, parsed).result(
+                    timeout=spec.timeout_s)
         except (InfrastructureError, BudgetExhausted):
             raise
         except concurrent.futures.TimeoutError:
@@ -118,8 +124,10 @@ class ToolExecutor:
             return ""
 
     def _finish(self, name: str, call_id: str, args_digest: str, result: ToolResult) -> ToolResult:
+        msg = coded(result.summary)
         self.emit("tool.result", {
             "tool": name, "call_id": call_id, "ok": result.ok, "summary": result.summary,
+            **({"summary_msg": msg} if msg else {}),
             "refs": [r.model_dump(mode="json") for r in result.refs[:20]],
             "error": {"code": result.error.code} if result.error else None,
         })

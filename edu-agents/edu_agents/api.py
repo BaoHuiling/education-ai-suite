@@ -28,7 +28,7 @@ from .models import MaterialRef, NewFile
 from .runtime.graph import KIND, LABELS
 from .runtime.types import MissionRequest
 from .services import Services
-from .util import loads, new_id, now_iso
+from .util import loads, new_id, now_iso, schema_error
 
 API = "/api/v1"
 SC_DONE = ("completed", "failed", "cancelled")   # SC session states after which nothing more is written
@@ -207,8 +207,7 @@ def create_app(services: Services, *, start_runner: bool = True) -> FastAPI:
         if locale not in m.locales or locale not in services.profile.locales:
             raise ApiError(400, "unsupported_locale", "the agent does not support this locale", {"locale": locale})
         params = _with_defaults(pack.params_schema, body.params)
-        errs = [f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}"
-                for e in jsonschema.Draft202012Validator(pack.params_schema).iter_errors(params)]
+        errs = [schema_error(e) for e in jsonschema.Draft202012Validator(pack.params_schema).iter_errors(params)]
         if errs:
             raise ApiError(400, "invalid_params", "params do not match the agent's params_schema", {"errors": errs[:10]})
         _check_inputs(services, m, body.inputs)

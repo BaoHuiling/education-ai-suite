@@ -81,6 +81,7 @@ class MissionState(TypedDict, total=False):
     candidate: dict[str, Any] | None
     critique: dict[str, Any] | None
     warnings: list[str]
+    step_msgs: Annotated[dict[str, Any], merge_by_key]   # text -> {code, values}: warnings and problems shown later
 
     # --- review --------------------------------------------------------------------------------
     artifact: dict[str, Any] | None          # artifact_id, version, sha256
