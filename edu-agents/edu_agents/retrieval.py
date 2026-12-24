@@ -17,8 +17,8 @@ What content_search does that shapes this code (SC with LanceDB):
 
 - ``POST /api/v1/object/ingest-text`` stores one text as one vector, in a background task: the task
   id is kept per chunk and polled at ``GET /api/v1/task/query/{id}``.
-- ``POST /api/v1/object/delete-by-meta`` deletes a version's chunks in one call. Older SC (and
-  Windows SC for now) has only ``DELETE /api/v1/object/cleanup-task/{task_id}``, which removes the
+- ``POST /api/v1/object/delete-by-meta`` deletes a version's chunks in one call. SC without it (before
+  the delete-by-meta PR) has only ``DELETE /api/v1/object/cleanup-task/{task_id}``, which removes the
   rows under the task's ``file_key``: every chunk gets a key of its own, and one call per chunk.
 - ``meta`` keys become filter columns shared with SC's other clients, and the service overwrites
   ``type``: ours are named ``app``, ``material_id``, ``material_version``, ``material_type``... All
@@ -245,7 +245,7 @@ class ContentSearch:
     def delete_by_meta(self, flt: dict[str, Any]) -> int | None:
         """Delete everything edu-agents ingested whose meta matches ``flt``, in one call. Returns how many of
         those ingest tasks were still running (left alone: call again later), or None when this SC has no
-        delete-by-meta (older SC, and Windows SC for now): use ``cleanup`` then."""
+        delete-by-meta (an SC release before it): use ``cleanup`` then."""
         if self._no_delete_by_meta:
             return None
         try:
