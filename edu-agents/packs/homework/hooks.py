@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import collections
 import copy
 import hashlib
 import json
@@ -38,7 +39,7 @@ SESSION = "sc.session"
 OBJECTIVE = ("single_choice", "multiple_choice", "true_false", "fill_blank")
 BATCH = 2                       # slots per write call (runtime §10.2; tuned in M2)
 PLAN_TOKENS_PER_SLOT = 200      # captured plans: ~60 tokens per slot + ~8 per cited id, up to 16 ids
-PER_TOPIC = 3                   # at most this many generated questions per topic (coverage)
+PER_TOPIC = 3                   # the fixed-step plan moves on to another topic after this many points in one
 SAME_PASSAGE = 0.5              # cited passages this similar are the same content said twice (live calibration)
 SAME_STEM = 0.6                 # question stems this similar are the same question (live calibration)
 MIN_SHINGLES = 8                # shorter texts give noisy scores and are not compared
@@ -201,9 +202,10 @@ class HomeworkHooks(DefaultHooks):
         slots = []
         for i in range(n):
             ids, title = groups[i % len(groups)]
+            k = i % len(groups) + i // len(groups)      # a point asked again gets the next type
             seen = ctx.call_tool("session_get_segments", {"seg_ids": ids}).data.get("seg_ids") or ids
-            slots.append({"id": f"q{i + 1}", "type": types[i % len(types)], "knowledge_point": _clip_point(title) or "-",
-                          "difficulty": levels[i % len(levels)], "source": "generate", "bank_item_id": None,
+            slots.append({"id": f"q{i + 1}", "type": types[k % len(types)], "knowledge_point": _clip_point(title) or "-",
+                          "difficulty": levels[k % len(levels)], "source": "generate", "bank_item_id": None,
                           "evidence": seen[:3], "intent": ""})
         points = list(dict.fromkeys(s["knowledge_point"] for s in slots))
         return {"lesson_knowledge_points": points, "slots": slots, "notes": "fixed-step plan"}
@@ -257,10 +259,14 @@ class HomeworkHooks(DefaultHooks):
         for i, s in enumerate(slots, 1):
             s["id"] = f"q{i}"
         points = plan.get("lesson_knowledge_points")
+        tested = list(dict.fromkeys(s["knowledge_point"] for s in slots if s.get("knowledge_point")))
         if not isinstance(points, list) or not points:
-            plan["lesson_knowledge_points"] = list(dict.fromkeys(s["knowledge_point"] for s in slots
-                                                                 if s.get("knowledge_point")))
+            plan["lesson_knowledge_points"] = tested
             notes.append(say("tidy.points", "the list of knowledge points was missing: taken from the slots"))
+        elif missing := [p for p in tested if p not in points]:
+            plan["lesson_knowledge_points"] = [*points, *missing]
+            notes.append(say("tidy.points_added", f"{len(missing)} knowledge points the slots test were not in the "
+                             "list: added", n=len(missing)))
         plan["slots"] = slots
         return plan, notes
 
@@ -270,14 +276,14 @@ class HomeworkHooks(DefaultHooks):
         tested = {s.get("knowledge_point") for s in slots}
         unused = [p for p in dict.fromkeys(points if isinstance(points, list) else [])
                   if isinstance(p, str) and p.strip() and p not in tested]
-        types = list(ctx.params.get("question_types") or []) or list(dict.fromkeys(s.get("type") for s in slots))
+        types = _allowed_types(slots, ctx)
         levels = list(ctx.params.get("difficulty") or []) or list(dict.fromkeys(s.get("difficulty") for s in slots))
         read = [s for s in self._segments(ctx) if s["seg_id"] in pool]
         added = 0
         for point in unused:
             if len(slots) >= n:
                 break
-            hits = [s["seg_id"] for s in read if _mentions(s["text"], point)]
+            hits = _read_hits(point, read)
             if not hits:
                 continue
             k = len(slots)
@@ -288,22 +294,20 @@ class HomeworkHooks(DefaultHooks):
         return added
 
     def _fill(self, slots: list[dict[str, Any]], n: int, ctx: Ctx) -> None:
-        """Add slots up to ``n``, each on an existing slot's knowledge point and citations, with a question type
-        (and, where the teacher allowed more than one, a difficulty) that point does not have yet."""
-        types = list(ctx.params.get("question_types") or []) or list(dict.fromkeys(s.get("type") for s in slots))
+        """Add slots up to ``n``, each on the knowledge point tested least so far (with that slot's citations), with
+        a question type (and, where the teacher allowed more than one, a difficulty) that point does not have yet."""
+        types = _allowed_types(slots, ctx)
         levels = list(ctx.params.get("difficulty") or []) or list(dict.fromkeys(s.get("difficulty") for s in slots))
         base = [s for s in slots if s.get("source") != "bank"] or list(slots)
-        used = {(s.get("knowledge_point"), s.get("type")) for s in slots}
-        k = 0
         while len(slots) < n:
-            src = base[k % len(base)]
+            count = collections.Counter(s.get("knowledge_point") for s in slots if s.get("source") != "bank")
+            src = min(base, key=lambda s: count[s.get("knowledge_point")])
             kp = src.get("knowledge_point")
-            qtype = next((t for t in types if (kp, t) not in used), types[k % len(types)])
+            have = {s.get("type") for s in slots if s.get("knowledge_point") == kp}
+            qtype = next((t for t in types if t not in have), types[len(slots) % len(types)])
             level = next((lv for lv in levels if lv != src.get("difficulty")), src.get("difficulty"))
             slots.append({**copy.deepcopy(src), "type": qtype, "difficulty": level, "source": "generate",
                           "bank_item_id": None, "intent": ""})
-            used.add((kp, qtype))
-            k += 1
 
     def _point_groups(self, ctx: Ctx, segs: list[dict[str, Any]]) -> list[tuple[list[str], str]]:
         """(cited segment IDs, knowledge point) for each summary keyword or difficulty point the transcript mentions,
@@ -362,34 +366,37 @@ class HomeworkHooks(DefaultHooks):
                 elif item is None or item.fields.get("status", "approved") != "approved":
                     problems.append(say("plan.bank_item", f"{s['id']}: bank item {s.get('bank_item_id')} is not an approved item "
                                         "in the bank", question=_qn(s["id"])))
-        problems += self._coverage(slots, ctx)
+        problems += self._spread(plan, ctx)
         problems += self._repeats(slots, ctx)
-        kps = [(s.get("knowledge_point") or "", s["type"]) for s in slots if s.get("knowledge_point")]
-        distinct = {k for k, _ in kps}
-        if len(kps) != len(set(kps)) and len(slots) <= len(distinct):
-            problems.append(say("plan.same_point", "two slots test the same knowledge point with the same type"))
         return problems
 
-    def _coverage(self, slots: list[dict[str, Any]], ctx: Ctx) -> list[str]:
-        """Spread generated questions over the class: at most PER_TOPIC per topic, so Y questions
-        need ceil(Y / PER_TOPIC) topics. A short class with fewer topics raises the cap to fit."""
-        m = self._session(ctx)
-        topics = ctx.read_derived(m.ref(), "topics") if m and "topics" in m.derived else []
-        of = {sid: t["topic_id"] for t in topics for sid in t.get("seg_ids", [])}
-        gen = [s for s in slots if s.get("source") != "bank"]
-        if not of or not gen:
+    def _spread(self, plan: dict[str, Any], ctx: Ctx) -> list[str]:
+        """Generated questions test different knowledge points while there are enough at hand (tested by a slot,
+        or listed and mentioned in what the planner read); otherwise each point gets at most its even share, and a
+        point tested twice changes type while the teacher allowed another. normalize_plan fills by the same rule."""
+        gen = [s for s in plan.get("slots", []) if s.get("source") != "bank" and s.get("knowledge_point")]
+        if not gen:
             return []
-        cap = max(PER_TOPIC, math.ceil(len(gen) / len(topics)))
-        by_topic: dict[str, list[str]] = {}
+        pool = {r.locator.key() for r in ctx.evidence_pool}
+        read = [s for s in self._segments(ctx) if s["seg_id"] in pool]
+        listed = [p for p in plan.get("lesson_knowledge_points") or [] if isinstance(p, str) and p.strip()]
+        by_point: dict[str, list[dict[str, Any]]] = {}
         for s in gen:
-            hits = [of[str(e)] for e in s.get("evidence", []) if str(e) in of]
-            if hits:
-                by_topic.setdefault(max(set(hits), key=hits.count), []).append(s["id"])
-        need = math.ceil(len(gen) / cap)
-        return [say("plan.coverage", f"{', '.join(ids)} all cite topic {tid}; at most {cap} questions may come from one "
-                    f"topic, so {len(gen)} questions need at least {need} topics. Move some to other topics.",
-                    questions=question_numbers(ids), topic=_qn(tid), cap=cap, need=need)
-                for tid, ids in by_topic.items() if len(ids) > cap]
+            by_point.setdefault(s["knowledge_point"], []).append(s)
+        at_hand = set(by_point) | {p for p in listed if _read_hits(p, read)}
+        cap = math.ceil(len(gen) / len(at_hand))
+        types = _allowed_types(gen, ctx)
+        problems = []
+        for same in by_point.values():
+            ids = [s["id"] for s in same]
+            if len(same) > cap:
+                problems.append(say("plan.point_repeated", f"{', '.join(ids)} test the same knowledge point; with "
+                                    f"{len(at_hand)} points at hand, at most {cap} questions may test one. Test other "
+                                    "points of the list.", questions=question_numbers(ids), n=len(at_hand), cap=cap))
+            elif len({s["type"] for s in same}) < min(len(same), len(types)):
+                problems.append(say("plan.same_point", f"{', '.join(ids)} test the same knowledge point with the same "
+                                    "type; use another type", questions=question_numbers(ids)))
+        return problems
 
     def _repeats(self, slots: list[dict[str, Any]], ctx: Ctx) -> list[str]:
         """Two slots that cite different places with the same text (a passage read or quoted twice)
@@ -640,6 +647,15 @@ def _summary_points(summary: str) -> list[str]:
         if take and item:
             points.append(item.group(1).strip("*`\"' "))
     return list(dict.fromkeys(p for p in points if p))
+
+
+def _allowed_types(slots: list[dict[str, Any]], ctx: Ctx) -> list[str]:
+    return list(ctx.params.get("question_types") or []) or list(dict.fromkeys(s.get("type") for s in slots))
+
+
+def _read_hits(point: str, read: list[dict[str, Any]]) -> list[str]:
+    """Segments the planner read that mention ``point``."""
+    return [s["seg_id"] for s in read if _mentions(s["text"], point)]
 
 
 def _point_width(text: str) -> int:

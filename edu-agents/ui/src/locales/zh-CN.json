@@ -211,12 +211,12 @@
       "difficulty_out": "第 {{question}} 题的难度（{{difficulty}}）超出老师给的范围",
       "no_bank": "第 {{question}} 题设成了题库题，但没有挂题库",
       "bank_item": "第 {{question}} 题引用的题库题不存在或未审核",
-      "same_point": "有两道题用同一种题型考同一个知识点",
-      "coverage": "第 {{questions}} 题都出自主题 {{topic}}；一个主题最多出 {{cap}} 道题，这些题至少要来自 {{need}} 个主题",
+      "same_point": "第 {{questions}} 题用同一种题型考同一个知识点，请换题型",
       "same_passage": "第 {{questions}} 题引用的是课上重复的同一段内容，会出成同一道题",
       "teacher": "老师的意见：{{comment}}",
       "point_long": "第 {{question}} 题的知识点太长：中文最多 30 字，英文最多 60 个字符",
-      "lesson_point_long": "本节课第 {{index}} 个知识点太长：中文最多 30 字，英文最多 60 个字符"
+      "lesson_point_long": "本节课第 {{index}} 个知识点太长：中文最多 30 字，英文最多 60 个字符",
+      "point_repeated": "第 {{questions}} 题考的是同一个知识点；现有 {{n}} 个知识点，每个最多出 {{cap}} 道题"
     },
     "check": {
       "uncited": "引用了工具没有返回过的编号",
@@ -324,7 +324,8 @@
       "trimmed": "题位 {{got}} 个，题目要 {{expected}} 道：保留前 {{expected}} 个",
       "filled": "题位 {{got}} 个，题目要 {{expected}} 道：用已有知识点换题型补齐",
       "points": "缺少本节课知识点列表，从各题位取出",
-      "filled_points": "题位 {{got}} 个，题目要 {{expected}} 道：用列表里还没考的知识点补了 {{n}} 个"
+      "filled_points": "题位 {{got}} 个，题目要 {{expected}} 道：用列表里还没考的知识点补了 {{n}} 个",
+      "points_added": "有 {{n}} 个题位考的知识点不在列表里，已补进列表"
     },
     "warn": {
       "time_limit": "时间用完了，之后的检查没有做",

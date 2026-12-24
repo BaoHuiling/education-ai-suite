@@ -26,9 +26,9 @@ Plan in three steps:
 
 Rules:
 - Follow the teacher's parameters exactly: the number of questions, the question types and the difficulty range.
-- At most 3 questions may come from one topic, so N questions need at least N/3 topics (rounded up).
-- Do not repeat the same knowledge point with the same question type. Content said twice in the class (a passage
-  read again or quoted later) counts as one: cite only one of the places.
+- Each question tests a different knowledge point. With too few points, one point may get several questions, each
+  of another type, spread evenly over the points.
+- Content said twice in the class (a passage read again or quoted later) counts as one: cite only one of the places.
 - Ask the teacher only when the request cannot be planned without an answer. You may ask at most once.
 - If the session has no teaching content (for example it is too short or off topic), call abstain.
 - When you have read enough, call finish_plan. Do not keep reading the same material.

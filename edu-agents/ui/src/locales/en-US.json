@@ -211,12 +211,12 @@
       "difficulty_out": "Question {{question}}: difficulty {{difficulty}} is outside the teacher's range",
       "no_bank": "Question {{question}} is set to come from the item bank, but no bank is attached",
       "bank_item": "Question {{question}} uses a bank item that does not exist or is not approved",
-      "same_point": "Two questions test the same knowledge point with the same type",
-      "coverage": "Questions {{questions}} all come from topic {{topic}}; at most {{cap}} may come from one topic, so they need at least {{need}} topics",
+      "same_point": "Questions {{questions}} test the same knowledge point with the same type; use another type",
       "same_passage": "Questions {{questions}} cite the same passage said twice in class and would become the same question",
       "teacher": "The teacher's comment: {{comment}}",
       "point_long": "Question {{question}}: the knowledge point is too long (at most 30 Chinese or 60 Latin characters)",
-      "lesson_point_long": "Lesson knowledge point {{index}} is too long (at most 30 Chinese or 60 Latin characters)"
+      "lesson_point_long": "Lesson knowledge point {{index}} is too long (at most 30 Chinese or 60 Latin characters)",
+      "point_repeated": "Questions {{questions}} test the same knowledge point; with {{n}} points at hand, at most {{cap}} questions per point"
     },
     "check": {
       "uncited": "Cites an ID that no tool returned",
@@ -324,7 +324,8 @@
       "trimmed": "{{got}} slots for {{expected}} questions: kept the first {{expected}}",
       "filled": "{{got}} slots for {{expected}} questions: added the rest on the same knowledge points with other question types",
       "points": "The list of knowledge points was missing: taken from the slots",
-      "filled_points": "{{got}} slots for {{expected}} questions: added {{n}} on knowledge points not yet tested"
+      "filled_points": "{{got}} slots for {{expected}} questions: added {{n}} on knowledge points not yet tested",
+      "points_added": "{{n}} knowledge points the questions test were not in the list: added"
     },
     "warn": {
       "time_limit": "Time ran out; the later checks were skipped",

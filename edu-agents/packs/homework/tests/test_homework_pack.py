@@ -76,17 +76,53 @@ def test_accept_rules(edit: Any, problem: str) -> None:
         assert any(problem in p for p in m["interrupt"]["problems"]), m["interrupt"]["problems"]
 
 
-def test_at_most_three_questions_per_topic() -> None:
-    with DryRun() as dry:
-        m = plan_review(dry, {"question_count": 4, "grade": 7, "question_types": ["single_choice"]})
-        plan = m["interrupt"]["plan"]
-        assert m["interrupt"]["problems"] == []          # the fixed-step plan spreads over both topics
-        for s in plan["slots"]:
-            s["evidence"] = list(plan["slots"][0]["evidence"])
-        dry.resume(m, "edit", {"plan": plan})
-        m = dry.wait(m["id"])
-        assert any("at most 3 questions may come from one topic" in p and "at least 2 topics" in p
-                   for p in m["interrupt"]["problems"]), m["interrupt"]["problems"]
+def test_questions_spread_over_the_knowledge_points_at_hand() -> None:
+    from types import SimpleNamespace
+    segs = [{"seg_id": f"s{i}", "start_s": i, "end_s": i + 1, "text": t} for i, t in enumerate([
+        "Diamond is an allotrope of carbon.", "Chirality: a hand is not its mirror image.",
+        "Benzene has delocalized electrons."])]
+    _, hooks = _hooks(segs)
+
+    def ctx(read: tuple[int, ...], types: list[str]) -> Any:
+        pool = [SimpleNamespace(locator=SimpleNamespace(key=lambda i=i: f"s{i}")) for i in read]
+        return SimpleNamespace(params={"question_types": types}, evidence_pool=pool, materials=lambda t: [])
+
+    def slot(i: int, point: str, qtype: str) -> dict[str, Any]:
+        return {"id": f"q{i}", "type": qtype, "knowledge_point": point, "source": "generate", "evidence": ["s0"]}
+
+    listed = ["carbon allotropes", "chirality", "benzene"]
+    plan = {"lesson_knowledge_points": listed, "slots": [
+        slot(1, "carbon allotropes", "single_choice"), slot(2, "carbon allotropes", "short_answer"),
+        slot(3, "chirality", "single_choice")]}
+    both = ["single_choice", "short_answer"]
+    # benzene was read, so three points are at hand for three questions: one each
+    assert hooks._spread(plan, ctx((0, 1, 2), both)) == [
+        "q1, q2 test the same knowledge point; with 3 points at hand, at most 1 questions may test one. "
+        "Test other points of the list."]
+    # benzene never read: two points at hand, two questions on one point are its even share
+    assert hooks._spread(plan, ctx((0, 1), both)) == []
+    plan["slots"][1]["type"] = "single_choice"
+    assert hooks._spread(plan, ctx((0, 1), both)) == [
+        "q1, q2 test the same knowledge point with the same type; use another type"]
+    assert hooks._spread(plan, ctx((0, 1), ["single_choice"])) == []     # no other type allowed
+
+
+def test_slots_added_by_code_always_pass_the_spread_rule() -> None:
+    from types import SimpleNamespace
+    segs = [{"seg_id": f"s{i}", "start_s": i, "end_s": i + 1, "text": f"line {i}"} for i in range(4)]
+    _, hooks = _hooks(segs)
+    pool = [SimpleNamespace(locator=SimpleNamespace(key=lambda i=i: f"s{i}")) for i in range(4)]
+    for types in (["single_choice"], ["single_choice", "short_answer"], ["true_false", "fill_blank", "short_answer"]):
+        for n in (4, 7, 10):
+            ctx = SimpleNamespace(params={"question_count": n, "question_types": types}, evidence_pool=pool,
+                                  materials=lambda t: [])
+            plan = {"lesson_knowledge_points": ["kp a", "kp b", "never read"], "slots": [
+                {"id": "q1", "type": types[0], "knowledge_point": "kp a", "difficulty": "basic",
+                 "source": "generate", "bank_item_id": None, "evidence": ["s0"]},
+                {"id": "q2", "type": types[-1], "knowledge_point": "kp b", "difficulty": "basic",
+                 "source": "generate", "bank_item_id": None, "evidence": ["s1"]}]}
+            plan, _ = hooks.normalize_plan(plan, ctx)
+            assert len(plan["slots"]) == n and hooks._spread(plan, ctx) == [], (types, n, plan["slots"])
 
 
 def test_class_times_merge_neighbouring_segments() -> None:
