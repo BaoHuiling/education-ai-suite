@@ -56,7 +56,7 @@ This opens the edu-agents window and starts the edu-agents service; closing the 
 
 ## On Linux (Docker)
 
-On Linux, Smart Classroom runs with Docker Compose, and edu-agents runs in a container of its own next to it. You need Docker Compose v2, and Smart Classroom started from this suite's `smart-classroom/Linux` folder (its setup script or its compose files). Start SC first, then:
+On Linux, Smart Classroom runs with Docker Compose, and edu-agents runs in a container of its own next to it. You need Docker Compose v2, and Smart Classroom started from this suite's `smart-classroom/Linux` folder (its setup script or its compose files). The agents are tested only with Qwen3.5-9B as SC's text model: set `models.text_gen.vlm_name: Qwen/Qwen3.5-9B` in SC's `config.yaml` before you start SC; other models are not tested. Start SC first, then:
 
 ```bash
 cd edu-agents
