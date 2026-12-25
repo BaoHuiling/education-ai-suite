@@ -81,7 +81,7 @@ def test_review_rates_every_question_and_draws_the_sample(run46: Path) -> None:
     qs = [q for m in out["missions"] for q in m["questions"]]
     assert all(q["rating"]["verdicts"]["type_difficulty"]["pass"] is False for q in qs)
     assert all(q["rating"]["prompt_sha256"] == R.prompt_hash() for q in qs)
-    assert out["review"] == {"prompt_sha256": R.prompt_hash(), "unrated": [], "audit_seed": 7,
+    assert out["review"] == {"prompt_sha256": R.prompt_hash(), "reviewer": "opus", "unrated": [], "audit_seed": 7,
                              "models": ["claude-test"]}
     assert out["audit"]["seed"] == 7 and len(out["audit"]["sample"]) == 2       # 10 % of 12, at least 2
     assert out["audit"]["sample"] == R.audit_sample([f"case{i}/q0{j}" for i in range(3) for j in range(1, 5)], 7)
@@ -145,6 +145,27 @@ def test_a_mission_without_questions_is_skipped(run46: Path) -> None:
     assert R.main([str(root)], runner=lambda p: (json.dumps(GOOD), "m")) == 0
 
 
+def test_another_reviewer_model_rates_again(run46: Path) -> None:
+    root = results_from(run46)
+    calls = []
+
+    def runner(prompt: str) -> tuple[str, str]:
+        calls.append(prompt)
+        return json.dumps(GOOD), "m"
+
+    R.review(root, runner)
+    R.review(root, runner)
+    assert len(calls) == 4
+    out = R.review(root, runner, reviewer="sonnet")
+    assert len(calls) == 8 and out["review"]["reviewer"] == "sonnet"
+    assert {q["rating"]["reviewer"] for q in out["missions"][0]["questions"]} == {"sonnet"}
+
+
+def test_a_missing_results_file_is_named(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="no readable results.json"):
+        R.review(tmp_path, lambda p: ("", "m"))
+
+
 def test_a_changed_prompt_rates_again(run46: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = results_from(run46)
     calls = []
@@ -181,6 +202,9 @@ def test_claude_runner_command_and_reply(monkeypatch: pytest.MonkeyPatch) -> Non
         assert cmd[cmd.index(flag) + 1] == value
     assert "--strict-mcp-config" in cmd and "--no-session-persistence" in cmd
     assert Path(str(seen["cwd"])) != Path.cwd()
+    Done.stdout = json.dumps({"is_error": False, "result": "{}", "modelUsage": {
+        "claude-haiku-x": {"outputTokens": 12}, "claude-opus-5-5": {"outputTokens": 410}}})
+    assert R.claude_runner("claude-x", "opus")("PROMPT") == ("{}", "claude-opus-5-5")
     Done.stdout = json.dumps({"is_error": True, "result": "Not logged in"})
     with pytest.raises(RuntimeError, match="Not logged in"):
         R.claude_runner("claude-x", "opus")("PROMPT")

@@ -26,7 +26,7 @@ def test_measurements_of_the_saved_run(run46: Path) -> None:
     assert x["critic"] == []
     assert x["warnings"] == ["q01: mentions evidence ids s0005; students never see them"]
     assert x["class_span"] == {"start_s": 18.0, "end_s": 275.0, "span_s": 257.0, "class_s": 275.0, "fraction": 0.935}
-    assert x["done_criterion"] == {"applies": False, "limit_s": 600, "met": True}
+    assert x["done_criterion"] == {"applies": False, "limit_s": 600, "met": None}     # 45 min: does not apply
 
 
 def test_done_criterion_applies_from_60_minutes(run46: Path) -> None:
@@ -58,6 +58,19 @@ def test_capture_roles_pair_in_order_and_skip_the_probe(run46: Path) -> None:
                                                        "writer"]
 
 
+def test_capture_roles_fall_back_when_a_pair_contradicts_the_request(run46: Path) -> None:
+    caps = M.captures_of(run46 / "captures")
+    events = M.events_of(run46)
+    calls = [e for e in events if e["type"] == "llm.call"]
+    calls[1]["data"]["role"], calls[2]["data"]["role"] = "writer", "planner"     # as if a writer overlapped
+    assert M.capture_roles(caps, events) == ["planner", "planner", "writer", "writer", "writer", "writer"]
+
+
+def test_a_budget_without_wall_time(run46: Path) -> None:
+    write_json(run46 / "mission.json", {**read_json(run46 / "mission.json"), "budget": {"wall_s": None}})
+    assert M.measure(run46)["runtime_wall_s"] is None
+
+
 def test_capture_roles_fall_back_to_the_request_content(run46: Path) -> None:
     caps = M.captures_of(run46 / "captures")[1:]          # one capture lost: counts differ
     assert M.capture_roles(caps, M.events_of(run46)) == ["planner", "writer", "writer", "writer", "writer"]
@@ -82,6 +95,7 @@ def test_measurements_of_a_fallback_run_with_critic_passes(run2: Path) -> None:
 
 
 def test_a_mission_stopped_at_another_interrupt_has_no_draft(run46: Path) -> None:
+    write_json(run46 / "case.json", {**read_json(run46 / "case.json"), "length_min": 70})
     ev = read_json(run46 / "events.json")
     last = next(e for e in ev["events"] if e["type"] == "interrupt.opened")
     last["data"]["interrupt"]["kind"] = "question"

@@ -35,7 +35,7 @@ Per mission, from its events, draft and model calls, up to the draft (the first 
 | `critic` | per critic pass: its summary and the questions it flagged |
 | `warnings` | the warnings shown to the teacher with the draft |
 | `class_span` | first and last second the questions cite, the class length and the share between them |
-| `done_criterion` | recordings of 60 minutes or more: draft within 600 s |
+| `done_criterion` | recordings of 60 minutes or more: draft within 600 s (`met` is null for shorter ones) |
 
 `results.json` also records what was under test: the edu-agents and SC code (commit, uncommitted changes), the
 edu-agents version, SC's health, the model, the platform, and whether edu-agents' data folder was new.
@@ -88,9 +88,10 @@ only `rubric.md`, the question with its key, the text of the segments the questi
 difficulty, and the other questions of the draft (for duplicates), never the writer's or the critic's prompts or
 other outputs. It answers pass or fail with one line each: answerable from the cited segments; about lesson
 content, not class routine; matches the requested type and difficulty; not a duplicate. Each rating records the
-reviewer model and the SHA-256 of the reviewer prompt (system prompt, rubric and layout); a rating made with
-another prompt is made again, `--again` rates all again. The exit code is 1 while a question is unrated (a reply
-that stayed unreadable after one retry, or a reviewer run that failed): run it again.
+`--model` asked for, the model that answered and the SHA-256 of the reviewer prompt (system prompt, rubric and
+layout); a rating made with another prompt or another `--model` is made again, `--again` rates all again. The
+exit code is 1 while a question is unrated (a reply that stayed unreadable after one retry, or a reviewer run that
+failed): run it again.
 
 Once every question is rated it draws the audit sample: 10 % of the questions, at least 2, with a seed recorded in
 `results.json`. `report.py` lists the sample with the cited segments, the other questions and the reviewer's

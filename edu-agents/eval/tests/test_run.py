@@ -114,6 +114,37 @@ def test_run_case_cancels_a_mission_that_asks_the_teacher(tmp_path: Path, monkey
     assert not any(c[1].endswith("/resume") for c in api.calls)
 
 
+def ptl_case() -> dict:
+    return {"id": "c", "language": "zh", "length_min": 70, "mission": {"locale": "zh-CN"}, "sc_session": {"ptl": "s"}}
+
+
+def test_a_failed_export_after_approval_is_recorded_not_cancelled(tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    api = FakeApi()
+
+    def broken_export(base: str, method: str, path: str, body: object = None, **kw: object) -> object:
+        if method == "POST" and path.endswith("/exports"):
+            raise common.HttpError(500, "exporter failed", path)
+        return api(base, method, path, body, **kw)
+
+    monkeypatch.setattr(run, "call", broken_export)
+    monkeypatch.setattr(run, "POLL_S", 0)
+    entry = run.run_case("http://x/api/v1", ptl_case(), args(tmp_path), tmp_path / "out", None)
+    assert entry["status"] == "done" and entry["exported"] is False
+    assert entry["export_error"].startswith("export failed: HTTP 500") and "exporter failed" in entry["export_error"]
+    assert not api.cancelled
+    assert entry["measurements"]["draft"] is True
+
+
+def test_an_unexpected_mission_shape_ends_only_that_mission(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    api = FakeApi()
+    api.mission = {k: v for k, v in api.mission.items() if k != "budget"}
+    monkeypatch.setattr(run, "call", api)
+    monkeypatch.setattr(run, "POLL_S", 0)
+    entry = run.run_case("http://x/api/v1", ptl_case(), args(tmp_path), tmp_path / "out", None)
+    assert entry["status"] == "harness_error" and "budget" in entry["error"] and api.cancelled
+
+
 def test_results_inside_the_repository_are_refused() -> None:
     with pytest.raises(SystemExit, match="inside the repository"):
         run.main(["--platform", "windows", "--out", str(EVAL / "runs" / "x"), "--no-capture"])

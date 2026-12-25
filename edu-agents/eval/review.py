@@ -36,6 +36,7 @@ from common import EVAL_DIR, read_json, write_json
 CRITERIA = ("answerable", "lesson_content", "type_difficulty", "not_duplicate")
 SYSTEM = "You are a strict, fair reviewer of homework questions. Reply exactly in the format asked for."
 AUDIT_SHARE, AUDIT_MIN = 0.10, 2
+DEFAULT_MODEL = "opus"
 Runner = Callable[[str], tuple[str, str]]       # prompt -> (reply text, reviewer model)
 
 
@@ -109,7 +110,10 @@ def claude_runner(claude: str, model: str) -> Runner:
             raise RuntimeError(f"claude -p exit {r.returncode}: {(r.stdout + r.stderr)[-300:]}") from None
         if out.get("is_error"):
             raise RuntimeError(f"claude -p: {out.get('result') or out.get('api_error')}")
-        return out.get("result") or "", ",".join(sorted(out.get("modelUsage") or {})) or model
+        usage = out.get("modelUsage") or {}
+        # the CLI may make side calls on other models; the verdict comes from the one that wrote the most
+        main = max(usage, key=lambda k: (usage[k] or {}).get("outputTokens", 0), default=model)
+        return out.get("result") or "", main
     return run
 
 
@@ -143,13 +147,17 @@ def audit_sample(keys: list[str], seed: int) -> list[str]:
     return sorted(random.Random(seed).sample(sorted(keys), n))
 
 
-def is_rated(q: dict[str, Any], current: str) -> bool:
+def is_rated(q: dict[str, Any], current: str, reviewer: str | None = None) -> bool:
+    """Rated with the current prompt, and by ``reviewer`` (the --model asked for) when given."""
     r = q.get("rating") or {}
-    return "verdicts" in r and r.get("prompt_sha256") == current
+    return "verdicts" in r and r.get("prompt_sha256") == current and reviewer in (None, r.get("reviewer"))
 
 
-def review(results_dir: Path, runner: Runner, *, seed: int | None = None, again: bool = False) -> dict[str, Any]:
+def review(results_dir: Path, runner: Runner, *, reviewer: str = DEFAULT_MODEL, seed: int | None = None,
+           again: bool = False) -> dict[str, Any]:
     results = read_json(results_dir / "results.json")
+    if not isinstance(results, dict):
+        sys.exit(f"no readable results.json in {results_dir}")
     current = prompt_hash()
     for m in results["missions"]:
         qs = m.get("questions") or []
@@ -157,21 +165,22 @@ def review(results_dir: Path, runner: Runner, *, seed: int | None = None, again:
             continue
         segs = {s["seg_id"]: s for s in read_json(results_dir / m["dir"] / "segments.json", [])}
         for i, q in enumerate(qs):
-            if is_rated(q, current) and not again:
+            if is_rated(q, current, reviewer) and not again:
                 continue
-            q["rating"] = {**rate(build_prompt(q, segs, qs[:i] + qs[i + 1:]), runner), "prompt_sha256": current}
+            q["rating"] = {**rate(build_prompt(q, segs, qs[:i] + qs[i + 1:]), runner), "prompt_sha256": current,
+                           "reviewer": reviewer}
             print(f"{m['case']}/{q['slot_id']}: " + (" ".join(f"{c}={'pass' if v['pass'] else 'FAIL'}"
                   for c, v in q["rating"]["verdicts"].items()) if "verdicts" in q["rating"] else q["rating"]["error"]),
                   flush=True)
             write_json(results_dir / "results.json", results)
     keys = [(f"{m['case']}/{q['slot_id']}", q) for m in results["missions"] for q in m.get("questions") or []]
-    unrated = [k for k, q in keys if not is_rated(q, current)]
+    unrated = [k for k, q in keys if not is_rated(q, current, reviewer)]
     kept = [seed, (results.pop("audit", None) or {}).get("seed"), (results.get("review") or {}).get("audit_seed")]
     s = next((x for x in kept if x is not None), None)
     s = s if s is not None else random.SystemRandom().randrange(2**31)
     # The seed outlives a pass that leaves questions unrated, so the sample comes back the same.
-    results["review"] = {"prompt_sha256": current, "unrated": unrated, "audit_seed": s,
-                         "models": sorted({q["rating"]["model"] for k, q in keys if is_rated(q, current)})}
+    results["review"] = {"prompt_sha256": current, "reviewer": reviewer, "unrated": unrated, "audit_seed": s,
+                         "models": sorted({q["rating"]["model"] for _, q in keys if is_rated(q, current, reviewer)})}
     if keys and not unrated:
         results["audit"] = {"seed": s, "sample": audit_sample([k for k, _ in keys], s), "prompt_sha256": current}
     write_json(results_dir / "results.json", results)
@@ -186,11 +195,13 @@ def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("results")
     ap.add_argument("--claude", default=default_claude(), help="the claude CLI (default: CLAUDE_BIN, then PATH)")
-    ap.add_argument("--model", default="opus", help="pinned: without user settings the CLI's default differs")
+    ap.add_argument("--model", default=DEFAULT_MODEL, help="pinned: without user settings the CLI's default differs; "
+                    "ratings by another --model are made again")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--again", action="store_true")
     a = ap.parse_args(argv)
-    out = review(Path(a.results), runner or claude_runner(a.claude, a.model), seed=a.seed, again=a.again)
+    out = review(Path(a.results), runner or claude_runner(a.claude, a.model), reviewer=a.model, seed=a.seed,
+                 again=a.again)
     if out["review"]["unrated"]:
         print(f"{len(out['review']['unrated'])} questions unrated: run review.py again", flush=True)
         return 1

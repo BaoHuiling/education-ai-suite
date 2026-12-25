@@ -41,9 +41,10 @@ def cell(v: Any) -> str:
 
 
 def verdicts(q: dict[str, Any], results: dict[str, Any]) -> dict[str, Any] | None:
-    """The question's verdicts if they were made with the reviewer prompt the run records."""
-    current = (results.get("review") or {}).get("prompt_sha256")
-    return q["rating"]["verdicts"] if current and is_rated(q, current) else None
+    """The question's verdicts if they were made with the reviewer prompt and model the run records."""
+    rev = results.get("review") or {}
+    current = rev.get("prompt_sha256")
+    return q["rating"]["verdicts"] if current and is_rated(q, current, rev.get("reviewer")) else None
 
 
 def row(m: dict[str, Any], results: dict[str, Any]) -> list[str]:
