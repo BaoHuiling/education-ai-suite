@@ -14,7 +14,7 @@ verdicts), and the sampled questions where the user disagrees with the reviewer;
 An audit made for another sample or for other verdicts is not counted.
     sample: "3f2a9c81d07e"
     disagree:
-      - {question: chemistry/q02, criteria: [answerable], note: the key is in s0123}
+      - {question: chemistry/q02, criteria: [taught], note: the point is taught in s0123, which it cites}
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from typing import Any
 
 import yaml
 from common import read_json
-from review import CRITERIA, audit_id, clock, is_rated
+from review import CRITERIA, USAGE_KEYS, audit_id, clock, is_rated
 
 
 def load(folder: Path) -> dict[str, Any]:
@@ -41,9 +41,10 @@ def cell(v: Any) -> str:
 
 
 def verdicts(q: dict[str, Any], results: dict[str, Any]) -> dict[str, Any] | None:
-    """The question's verdicts if they were made with the reviewer prompt the run records."""
-    current = (results.get("review") or {}).get("prompt_sha256")
-    return q["rating"]["verdicts"] if current and is_rated(q, current) else None
+    """The question's verdicts if they were made with the reviewer prompt and model the run records."""
+    rev = results.get("review") or {}
+    current = rev.get("prompt_sha256")
+    return q["rating"]["verdicts"] if current and is_rated(q, current, rev.get("reviewer")) else None
 
 
 def row(m: dict[str, Any], results: dict[str, Any]) -> list[str]:
@@ -85,8 +86,14 @@ def table(head: list[str], rows: list[list[str]]) -> list[str]:
                                                                         for r in rows]
 
 
+def criteria_of(results: dict[str, Any]) -> list[str]:
+    """The criteria the counted ratings carry: CRITERIA, or those of the rubric an older run was rated with."""
+    seen = [c for m in results["missions"] for q in m.get("questions") or [] for c in verdicts(q, results) or {}]
+    return list(dict.fromkeys(seen)) or list(CRITERIA)
+
+
 def pass_rates(results: dict[str, Any]) -> dict[str, tuple[int, int]]:
-    out = {c: (0, 0) for c in CRITERIA}
+    out = {c: (0, 0) for c in criteria_of(results)}
     for m in results["missions"]:
         for q in m.get("questions") or []:
             for c, v in (verdicts(q, results) or {}).items():
@@ -116,6 +123,9 @@ def under_test(results: dict[str, Any]) -> list[str]:
         f"- edu-agents data folder new: {results.get('data_root_fresh')}; model calls captured: {results.get('capture')}",
         f"- Reviewer: {', '.join(rev.get('models') or []) or 'not run'}; prompt `{rev.get('prompt_sha256', '-')[:19]}`"
         + (f"; **{len(rev['unrated'])} questions unrated**" if rev.get("unrated") else "")
+        + (f"; {ru['calls']} call{'s' * (ru['calls'] != 1)}, {sum(ru[k] for k in USAGE_KEYS[:3])} tokens in ({ru['cache_read_input_tokens']} "
+           f"from cache), {ru['output_tokens']} out, ${ru['cost_usd']:.2f}" if (ru := rev.get("usage")) and ru.get("calls")
+           else "")
         + (f"; audit seed {audit['seed']}" if audit else ""),
     ]
 
@@ -143,11 +153,11 @@ def audit_section(results: dict[str, Any], folder: Path) -> list[str]:
         for c, v in (verdicts(q, results) or {}).items():
             out.append(f"  - {c}: {'pass' if v['pass'] else '**fail**'}: {v['why']}")
         out.append("")
-    out += agreement(audit, audit_id(results), folder / "audit.yaml")
+    out += agreement(audit, audit_id(results), criteria_of(results), folder / "audit.yaml")
     return out
 
 
-def agreement(audit: dict[str, Any], current: str | None, path: Path) -> list[str]:
+def agreement(audit: dict[str, Any], current: str | None, criteria: list[str], path: Path) -> list[str]:
     if not path.exists():
         return ["Audit: not done yet (no audit.yaml)."]
     try:
@@ -172,11 +182,11 @@ def agreement(audit: dict[str, Any], current: str | None, path: Path) -> list[st
             problems.append(f"`{d.get('question')}` is not in the sample")
             continue
         for c in d.get("criteria") or []:
-            if c in CRITERIA:
+            if c in criteria:
                 disagreed.add((d["question"], c))
             else:
-                problems.append(f"`{c}` is not a criterion ({', '.join(CRITERIA)})")
-    total = len(sample) * len(CRITERIA)
+                problems.append(f"`{c}` is not a criterion ({', '.join(criteria)})")
+    total = len(sample) * len(criteria)
     out = [f"Audit: the user agrees with {total - len(disagreed)} of {total} verdicts "
            f"({(total - len(disagreed)) / total:.0%})."]
     return out + [f"- audit.yaml: {p}, not counted" for p in problems]
@@ -205,9 +215,15 @@ def compare(a_dir: Path, b_dir: Path) -> str:
         rb = row(mb[case], b) if case in mb else ["-"] * len(HEAD)
         rows += [[case if i == 3 else "", HEAD[i], ra[i], rb[i]] for i in range(3, len(HEAD))]
     pa, pb = pass_rates(a), pass_rates(b)
+    rate = {c: f"{p}/{n}" for c, (p, n) in pa.items()}, {c: f"{p}/{n}" for c, (p, n) in pb.items()}
+    ha, hb = ((x.get("review") or {}).get("prompt_sha256") for x in (a, b))
+    note = [] if ha == hb else [f"The runs were rated with different reviewer prompts (A `{str(ha)[:19]}`, B "
+                                f"`{str(hb)[:19]}`): their pass rates do not compare. review.py rates a run again "
+                                "with the current prompt.", ""]
     lines = [f"# Comparison: {a_dir.name} vs {b_dir.name}", "", "A:", *under_test(a), "", "B:", *under_test(b), "",
-             "## Missions", "", *table(head, rows), "", "## Rubric pass rates", "",
-             *table(["criterion", "A", "B"], [[c, f"{pa[c][0]}/{pa[c][1]}", f"{pb[c][0]}/{pb[c][1]}"] for c in CRITERIA])]
+             "## Missions", "", *table(head, rows), "", "## Rubric pass rates", "", *note,
+             *table(["criterion", "A", "B"], [[c, rate[0].get(c, "-"), rate[1].get(c, "-")]
+                                              for c in dict.fromkeys([*pa, *pb])])]
     return "\n".join(lines) + "\n"
 
 

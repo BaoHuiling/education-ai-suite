@@ -52,7 +52,7 @@ def measure(mdir: Path) -> dict[str, Any]:
         "draft": reached,
         "wall_s": wall,
         "ended_s": ended,
-        "runtime_wall_s": (mission.get("budget") or {}).get("wall_s", {}).get("used"),
+        "runtime_wall_s": ((mission.get("budget") or {}).get("wall_s") or {}).get("used"),
         "llm": llm_calls(draft),
         "plan_source": mission.get("plan_source"),
         "fallback": fallback_code(draft),
@@ -64,7 +64,8 @@ def measure(mdir: Path) -> dict[str, Any]:
         "class_span": class_span(artifact, segments),
         "done_criterion": {
             "applies": length_min >= DONE_MIN_LENGTH_MIN, "limit_s": DONE_LIMIT_S,
-            "met": bool(reached and wall is not None and wall <= DONE_LIMIT_S),
+            "met": bool(reached and wall is not None and wall <= DONE_LIMIT_S) if length_min >= DONE_MIN_LENGTH_MIN
+                   else None,
         },
     }
 
@@ -159,16 +160,18 @@ def captures_of(folder: Path) -> list[dict[str, Any]]:
 
 def capture_roles(captures: list[dict[str, Any]], events: list[dict[str, Any]]) -> list[str | None]:
     """The role of each capture. Answered calls (200, and 502 for a rejected tool call) pair in order with the
-    ``llm.call`` events; if the counts differ (a call outside the mission, a lost capture), the request's
-    content decides."""
+    ``llm.call`` events; if the counts differ (a call outside the mission, a lost capture) or a pair contradicts the
+    request's content (calls of different roles overlapping), the request's content decides."""
     roles = [e["data"].get("role") for e in events if e["type"] == "llm.call"]
     answered = [i for i, c in enumerate(captures) if c.get("status") in (200, 502) and not _is_probe(c)]
+    by_request = [_role_from_request(c) for c in captures]
     out: list[str | None] = [None] * len(captures)
     if len(answered) == len(roles):
         for i, role in zip(answered, roles, strict=True):
             out[i] = role
-        return out
-    return [_role_from_request(c) for c in captures]
+        if all(by_request[i] in (None, out[i]) for i in answered):
+            return out
+    return by_request
 
 
 def _is_probe(capture: dict[str, Any]) -> bool:

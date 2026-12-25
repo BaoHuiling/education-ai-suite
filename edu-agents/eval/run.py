@@ -87,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
             write_json(out / "results.json", results)
         models = sorted({m for x in results["missions"] for m in x.get("models", [])})
         results["under_test"]["models"] = models
-        if any(MODEL not in m for m in models):
+        if not models:
+            print("warning: no model call was recorded in any mission", flush=True)
+        elif any(MODEL not in m for m in models):
             print(f"warning: model under test is {models}, M2 validates {MODEL} only", flush=True)
         results["finished_at"] = now()
         write_json(out / "results.json", results)
@@ -173,7 +175,9 @@ def run_case(api: str, case: dict[str, Any], a: argparse.Namespace, out: Path,
         itr = m.get("interrupt") or {}
         if m["status"] == "waiting" and itr.get("kind") == "output_review":
             save_draft(api, m, mdir)
-            final, entry["exported"] = approve_and_export(api, m, mdir)
+            final, entry["exported"], export_error = approve_and_export(api, m, mdir)
+            if export_error:
+                entry["export_error"] = export_error
             write_json(mdir / "mission-final.json", final)
             entry["status"] = final["status"]
         else:
@@ -182,7 +186,7 @@ def run_case(api: str, case: dict[str, Any], a: argparse.Namespace, out: Path,
             if m["status"] in ACTIVE or m["status"] == "waiting":
                 entry["stopped_at"] = itr.get("kind") or "timeout"
                 call(api, "POST", f"/missions/{mid}/cancel")
-    except (HttpError, OSError) as exc:
+    except (HttpError, OSError, KeyError, TypeError) as exc:      # one mission's failure must not end the batch
         entry["status"] = "harness_error"
         entry["error"] = str(exc)[:500]
         print("   error:", entry["error"], flush=True)
@@ -242,30 +246,37 @@ def save_draft(api: str, m: dict[str, Any], mdir: Path) -> None:
     (mdir / "segments.json").write_bytes(segments)
 
 
-def approve_and_export(api: str, m: dict[str, Any], mdir: Path) -> tuple[dict[str, Any], bool]:
-    """Approve the draft and save its Markdown export; the final mission and whether the export was saved."""
+def approve_and_export(api: str, m: dict[str, Any], mdir: Path) -> tuple[dict[str, Any], bool, str | None]:
+    """Approve the draft and save its Markdown export; the final mission, whether the export was saved and why not.
+
+    Only the approval can raise: once approved, the mission is done, and a failed export is recorded, not cancelled.
+    """
     itr = m["interrupt"]
     art = itr["artifact"]
     call(api, "POST", f"/missions/{m['id']}/resume",
          {"interrupt_id": itr["id"], "action": "approve", "artifact_version": art["version"]})
-    for _ in range(60):
-        m = call(api, "GET", f"/missions/{m['id']}")
-        if m["status"] not in (*ACTIVE, "waiting"):
-            break
-        time.sleep(1)
-    exp = call(api, "POST", f"/artifacts/{art['artifact_id']}/exports", {"format": "md", "version": art["version"]})
-    exported = False
-    for _ in range(30):
-        try:
-            (mdir / "export.md").write_bytes(call(api, "GET", f"/exports/{exp['export_id']}/file", raw=True))
-            exported = True
-            break
-        except HttpError as exc:
-            if exc.status not in (404, 409):
-                raise
+    error = None
+    try:
+        for _ in range(60):
+            m = get_retrying(api, f"/missions/{m['id']}")
+            if m["status"] not in (*ACTIVE, "waiting"):
+                break
             time.sleep(1)
-    print(f"   {m['status']}, " + ("exported" if exported else "export not ready after 30 s"), flush=True)
-    return m, exported
+        exp = call(api, "POST", f"/artifacts/{art['artifact_id']}/exports", {"format": "md", "version": art["version"]})
+        for _ in range(30):
+            try:
+                (mdir / "export.md").write_bytes(call(api, "GET", f"/exports/{exp['export_id']}/file", raw=True))
+                break
+            except HttpError as exc:
+                if exc.status not in (404, 409):
+                    raise
+                time.sleep(1)
+        else:
+            error = "export not ready after 30 s"
+    except (HttpError, OSError, KeyError, TypeError) as exc:
+        error = f"export failed: {exc}"[:500]
+    print(f"   {m['status']}, " + (error or "exported"), flush=True)
+    return m, error is None, error
 
 
 def all_events(api: str, mid: str) -> dict[str, Any]:
