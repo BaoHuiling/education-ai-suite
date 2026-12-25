@@ -26,7 +26,7 @@ from typing import Any
 
 import yaml
 from common import read_json
-from review import CRITERIA, audit_id, clock, is_rated
+from review import CRITERIA, USAGE_KEYS, audit_id, clock, is_rated
 
 
 def load(folder: Path) -> dict[str, Any]:
@@ -123,6 +123,9 @@ def under_test(results: dict[str, Any]) -> list[str]:
         f"- edu-agents data folder new: {results.get('data_root_fresh')}; model calls captured: {results.get('capture')}",
         f"- Reviewer: {', '.join(rev.get('models') or []) or 'not run'}; prompt `{rev.get('prompt_sha256', '-')[:19]}`"
         + (f"; **{len(rev['unrated'])} questions unrated**" if rev.get("unrated") else "")
+        + (f"; {ru['calls']} call{'s' * (ru['calls'] != 1)}, {sum(ru[k] for k in USAGE_KEYS[:3])} tokens in ({ru['cache_read_input_tokens']} "
+           f"from cache), {ru['output_tokens']} out, ${ru['cost_usd']:.2f}" if (ru := rev.get("usage")) and ru.get("calls")
+           else "")
         + (f"; audit seed {audit['seed']}" if audit else ""),
     ]
 

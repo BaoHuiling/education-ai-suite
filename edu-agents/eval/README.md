@@ -82,18 +82,21 @@ edu-agents version, SC's health, the model, the platform, and whether edu-agents
 
 ## Rating, report and audit
 
-`review.py` starts one headless `claude -p` run per question, without tools, user settings or MCP servers, in an
-empty folder, on a pinned model (`--model opus`; without user settings the CLI's default model differs). It sees
-only `rubric.md`, the question with its key, the text of the segments the question cites, the requested type and
-difficulty, and the other questions of the draft (for duplicates), never the writer's or the critic's prompts or
-other outputs. It answers pass or fail with one line each: `taught` (the knowledge point the question tests is
-taught in the cited segments), `key_correct` (the key is correct by subject knowledge and does not contradict the
-class; the answer need not be in the segments, as for edu-agents' critic), `lesson_content` (not class routine),
-`type_difficulty` (matches the requested type and difficulty) and `not_duplicate`. Each rating records the
-`--model` asked for, the model that answered and the SHA-256 of the reviewer prompt (system prompt, rubric and
-layout); a rating made with another prompt or another `--model` is made again, `--again` rates all again. The
-exit code is 1 while a question is unrated (a reply that stayed unreadable after one retry, or a reviewer run that
-failed): run it again.
+`review.py` starts one headless `claude -p` run per mission, without tools, user settings or MCP servers, in an
+empty folder, on a pinned model (`--model opus`; without user settings the CLI's default model differs). It rates
+the mission's questions still to rate in that one call, which sends the class transcript once. It sees only the whole
+class transcript (in lines of about a minute), `rubric.md`, and per question its key, the text of the segments it
+cites and the requested type and difficulty (plus the mission's other questions, for duplicates), never the
+writer's or the critic's prompts or other outputs. It answers pass or fail with one line each: `taught` (the
+knowledge point the question tests is taught somewhere in the class; citing the wrong segments is not a failure),
+`key_correct` (the key is correct by subject knowledge and contradicts nothing the class says; the answer need not be
+in the class, as for edu-agents' critic), `lesson_content` (not class routine), `type_difficulty` (matches the
+requested type and difficulty) and `not_duplicate`. No criterion depends on the cited segments alone. Each rating
+records the `--model` asked for, the model that answered and the SHA-256 of the reviewer prompt (system prompt,
+rubric and layout); a rating made with another prompt or another `--model` is made again, `--again` rates all again.
+The tokens and cost of the calls behind a mission's ratings go into its `review_usage`, the run's total into
+`review.usage`; the report shows the total. The exit code is 1 while a question is unrated (a reply that stayed
+unreadable after one retry, or a reviewer run that failed): run it again; only the unrated questions are sent.
 
 Once every question is rated it draws the audit sample: 10 % of the questions, at least 2, with a seed recorded in
 `results.json`. `report.py` lists the sample with the cited segments, the other questions and the reviewer's
