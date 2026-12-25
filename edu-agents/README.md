@@ -4,7 +4,7 @@
 
 edu-agents adds teaching agents to Smart Classroom (SC). An agent reads a recorded class from SC, plans the work, writes a draft, checks it, and gives it to the teacher to review. Nothing is final until the teacher approves it.
 
-The first agent writes **homework and quizzes** from a class: it picks what the class covered, writes the questions with answers and explanations, notes the class time each question comes from, and checks that a model can solve them without the answer key.
+The first agent writes **homework and quizzes** from a class: it lists the knowledge points the class taught, from SC's class summary, picks the ones to test and finds where in the class each was taught. It then writes the questions with answers and explanations, and checks them: a model solves each choice, true/false and fill-in question without the answer key, and judges the reference answer of each short-answer question. Questions it is unsure of are marked for the teacher.
 
 Everything runs on the same PC as Smart Classroom and uses SC's own language model. Class recordings and transcripts do not leave the machine.
 
@@ -75,12 +75,12 @@ The container:
 
 ## Make homework from a class
 
-1. On the home page, choose **New mission** on the homework agent.
+1. In the sidebar on the left, choose **New mission** on the homework agent.
 2. Pick the class. Only classes whose transcription has finished in SC can be used; the others are marked "No timestamped transcript".
 3. Set the number of questions (1 to 10), the question types, the difficulty, and optionally the subject and grade. Under **Your request** you can add what you want in your own words, such as "focus on the second half". Choose the language of the questions.
 4. Optionally tick **Let me review the plan before questions are written**: the agent then shows you which questions it plans, from which part of the class, before it writes them.
 5. Start. The mission page shows each step as it happens: what the agent read, the plan it made, the problems its checks found and what it rewrote, and how much of its time and model budget it used. If it needs something, such as the grade, it asks you on this page.
-6. Review the draft. You can:
+6. Review the draft. At the top are the class's knowledge points and any warnings, such as "Question 3: the AI-generated answer may be inaccurate; please check it." Each question shows the knowledge point it tests, the class time it comes from, and, when you open **Class text**, what was said there. You can:
    - approve it;
    - edit it yourself;
    - ask for changes to some questions, with your comments;
@@ -88,7 +88,24 @@ The container:
    - reject it.
 7. Export the approved homework as Markdown, Word (docx) or JSON.
 
-The home page lists every mission waiting for your review. The window can switch between Chinese and English. The step descriptions on the mission page are in English in both.
+The sidebar lists the missions; those waiting for you are marked **To review**. The window can switch between Chinese and English, and the step descriptions follow it.
+
+## Add materials
+
+**Materials** at the top of the sidebar opens the library:
+
+- **Upload a class transcript** for a class that is not in Smart Classroom: a timed transcript (each line starts with `[start-end]` in seconds, like SC's `transcription_ts.txt`), optionally with its summary and topic list. The **New mission** page lists only SC's classes for now; a mission uses an uploaded class through the API, with the material's ID as its input (`"session": {"id": "<material id>"}`).
+- **Add a question to the item bank**: stem, type, options, answer, difficulty and knowledge points.
+- **All materials** lists the library; search it by title and text, or delete an entry.
+
+## Known limitations
+
+- The draft is a starting point. Answers and explanations can be wrong: the checks catch some errors, not all, and questions marked unsure still need the teacher's eye. Nothing reaches students without the teacher's approval, and edu-agents does not hand homework out or collect answers.
+- The knowledge points come from SC's class summary. Without a summary the agent works from the class's topics only, and the questions are weaker. Questions are only as good as SC's transcription and topics: a badly transcribed class gives poor questions.
+- It is checked with one model, Qwen3.5-9B as SC's text model. Other models may plan or write worse.
+- Questions are written in Chinese or English.
+- Questions added to the item bank are stored and searchable, but the homework agent does not reuse them yet.
+- A class transcript uploaded on the Materials page cannot be picked on the New mission page yet (see [Add materials](#add-materials)).
 
 ## Settings
 
@@ -132,7 +149,7 @@ edu-agents copies each class it uses from Smart Classroom into its data folder, 
 
 The step log on the mission page shows IDs, counts and reasons, never words from the class or text the model wrote.
 
-With content search configured, the text of each uploaded file and approved draft is also stored in SC's content search, on the same machine, under its own name (`edu-agents`). Classes are not, because Smart Classroom indexes its classes itself (Linux SC does already, Windows SC will). Deleting a material in edu-agents deletes it there too. Only the latest version of a material is kept there. If you delete the data folder, the next start removes what the old one left in content search (with a Smart Classroom that can delete by metadata).
+With content search configured, the text of each uploaded file and approved draft is also stored in SC's content search, on the same machine, under its own name (`edu-agents`). Classes are not, because Smart Classroom indexes its classes itself. Deleting a material in edu-agents deletes it there too. Only the latest version of a material is kept there. If you delete the data folder, the next start removes what the old one left in content search (with a Smart Classroom newer than 2026.3.0, which can delete by metadata; with 2026.3.0 the old entries stay, and edu-agents ignores them).
 
 ## When something goes wrong
 

@@ -358,7 +358,7 @@
     "language": "Language of the class",
     "upload": "Upload",
     "itemTitle": "Add a question to the item bank",
-    "itemHint": "Questions in the item bank can be reused when questions are made. Questions added here are approved.",
+    "itemHint": "Questions in the item bank can be searched and managed; the homework agent does not reuse them yet. Questions added here are approved.",
     "qtype": "Question type",
     "difficulty": "Difficulty",
     "knowledgePoints": "Knowledge points (separated by commas)",
