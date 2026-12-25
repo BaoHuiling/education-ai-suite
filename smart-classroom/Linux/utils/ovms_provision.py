@@ -182,6 +182,35 @@ def text_gen_servable_dir() -> Path:
     return spec.model_dir
 
 
+def ensure_turn_end_stop(model_dir: Path) -> bool:
+    """Add the tokenizer's EOS to ``generation_config.json``'s ``eos_token_id``; True if it changed.
+
+    OVMS stops only at generation_config's EOS ids. Qwen3.5's lists ``<|endoftext|>`` but not the
+    tokenizer's ``<|im_end|>``, which closes a chat turn, so replies ran on into invented turns.
+    """
+    gen_path = model_dir / "generation_config.json"
+    tok_config = model_dir / "tokenizer_config.json"
+    tok_json = model_dir / "tokenizer.json"
+    if not (gen_path.is_file() and tok_config.is_file() and tok_json.is_file()):
+        return False
+    eos = json.loads(tok_config.read_text(encoding="utf-8")).get("eos_token")
+    if isinstance(eos, dict):
+        eos = eos.get("content")
+    added = json.loads(tok_json.read_text(encoding="utf-8")).get("added_tokens") or []
+    eos_id = next((t.get("id") for t in added if t.get("content") == eos), None)
+    if not isinstance(eos_id, int):
+        return False
+    gen = json.loads(gen_path.read_text(encoding="utf-8"))
+    ids = gen.get("eos_token_id")
+    ids = list(ids) if isinstance(ids, list) else ([] if ids is None else [ids])
+    if eos_id in ids:
+        return False
+    gen["eos_token_id"] = ids + [eos_id]
+    gen_path.write_text(json.dumps(gen, indent=2) + "\n", encoding="utf-8")
+    logger.info("✅ %s: added the tokenizer's EOS %s (%d) to eos_token_id", gen_path, eos, eos_id)
+    return True
+
+
 def _embeddings_spec() -> Servable:
     emb = getattr(config.models, "embedding", None)
     source = getattr(emb, "ovms_model", None) or getattr(emb, "name", None) \
@@ -361,6 +390,10 @@ def provision_ovms_models(specs: Optional[List[Servable]] = None, check: bool = 
                 f"(docker compose up model-downloader) before starting OVMS."
             )
 
+    try:
+        ensure_turn_end_stop(text_gen_servable_dir())
+    except (OSError, ValueError) as exc:
+        logger.warning("⚠️  Could not check text_gen's stop tokens (%s); replies may not stop at the turn end.", exc)
     write_config_json(specs)
     logger.info("🎉 OVMS model repository config ready at %s", OVMS_CONFIG_PATH)
     return OVMS_MODELS_DIR
