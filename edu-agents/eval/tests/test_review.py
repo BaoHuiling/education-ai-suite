@@ -101,12 +101,13 @@ def test_parse_reply_reads_each_question_on_its_own() -> None:
     reply = {"q01": GOOD, "q02": {**GOOD, "taught": "yes"},
              "q03": {k: v for k, v in GOOD.items() if k != "key_correct"},
              "q04": {**{k: v for k, v in GOOD.items() if k not in ("taught", "key_correct")}, "answerable": {"pass": True}},
-             "q05": {**GOOD, "lesson_content": {"pass": "maybe"}}}
-    out = R.parse_reply(json.dumps(reply), ["q01", "q02", "q03", "q04", "q05", "q06"])
+             "q05": {**GOOD, "lesson_content": {"pass": "maybe"}},
+             "q06": {k: v for k, v in GOOD.items() if k != "not_duplicate"}}
+    out = R.parse_reply(json.dumps(reply), ["q01", "q02", "q03", "q04", "q05", "q06", "q07"])
     assert isinstance(out["q01"], dict)
     assert out["q02"] == "q02: no verdict for taught" and out["q03"] == "q03: no verdict for key_correct"
     assert out["q04"] == "q04: no verdict for taught" and out["q05"] == "q05: lesson_content: pass is 'maybe'"
-    assert out["q06"] == "q06: no verdicts"
+    assert out["q06"] == "q06: no verdict for not_duplicate" and out["q07"] == "q07: no verdicts"
     for text in ("no json", "[1, 2]"):
         with pytest.raises(ValueError):
             R.parse_reply(text, ["q01"])
