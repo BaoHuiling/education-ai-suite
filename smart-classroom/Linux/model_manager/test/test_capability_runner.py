@@ -156,11 +156,6 @@ def test_oom_in_stream_releases_slot():
     assert runner._current_queue == 0
 
 
-if __name__ == "__main__":
-    for name in sorted(n for n in dir() if n.startswith("test_")):
-        globals()[name]()
-    print("ALL TESTS PASSED")
-
 def test_run_shares_the_slot_and_queue_with_submit():
     release = threading.Event()
     in_call = threading.Event()
@@ -184,3 +179,9 @@ def test_run_shares_the_slot_and_queue_with_submit():
         release.set()
         t.join(2.0)
     assert runner.run(lambda x: x * 2, 21) == 42
+
+
+if __name__ == "__main__":
+    for name in sorted(n for n in dir() if n.startswith("test_")):
+        globals()[name]()
+    print("ALL TESTS PASSED")

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from api import vlm_chat
 from components.vlm.text_gen_handle import TextGenHandler
 from components.vlm.text_gen_ovms import OvmsRequestRejected
+from model_manager.capability.runner import CapabilityRunner, OomError, QueueFullError
 
 PING = {"type": "function", "function": {"name": "ping", "parameters": {"type": "object", "properties": {}}}}
 OVMS_REPLY = {
@@ -134,6 +135,47 @@ def test_ovms_rejection_is_passed_back_in_openai_error_shape(client_for):
     assert resp.status_code == 400
     assert resp.json() == {"error": {"message": "tool_choice is not a valid JSON object or string",
                                      "type": "invalid_request_error", "code": None}}
+
+
+@pytest.mark.parametrize("error", [QueueFullError("Queue full (8)"), OomError("device lost")])
+def test_capacity_errors_are_left_to_the_app_handlers(client_for, error):
+    # main.py turns both into 503 with Retry-After for every route, the plain path included.
+    with pytest.raises(type(error)):
+        client_for(FakeHandler(error=error)).post("/v1/chat/completions", json={
+            "messages": [{"role": "user", "content": "x"}], "tools": [PING]})
+
+
+class RaisingOvms:
+    def __init__(self, error):
+        self.error = error
+
+    def chat_completion(self, request):
+        raise self.error
+
+
+def ovms_handler_with_real_runner(monkeypatch, error):
+    handler = TextGenHandler()
+    handler._vlm = RaisingOvms(error)
+    runner = CapabilityRunner(handler._vlm.chat_completion)
+    monkeypatch.setattr(handler, "_resolve_provider", lambda: "ovms")
+    monkeypatch.setattr(handler, "_get_runner", lambda: runner)
+    return handler
+
+
+def test_ovms_rejection_passes_the_real_runner_unchanged(client_for, monkeypatch):
+    handler = ovms_handler_with_real_runner(monkeypatch, OvmsRequestRejected(422, "tools[0] is not a function"))
+    resp = client_for(handler).post("/v1/chat/completions", json={
+        "messages": [{"role": "user", "content": "x"}], "tools": [PING]})
+
+    assert resp.status_code == 422
+    assert resp.json()["error"]["message"] == "tools[0] is not a function"
+
+
+def test_ovms_server_error_becomes_oom_error_in_the_real_runner(client_for, monkeypatch):
+    handler = ovms_handler_with_real_runner(monkeypatch, RuntimeError("OVMS returned 500"))
+    with pytest.raises(OomError):
+        client_for(handler).post("/v1/chat/completions", json={
+            "messages": [{"role": "user", "content": "x"}], "tools": [PING]})
 
 
 def test_streaming_with_tools_is_refused(client_for):

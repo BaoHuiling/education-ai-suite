@@ -62,13 +62,16 @@ text_gen:
 ```
 
 **Tool calling.** `POST /v1/chat/completions` on port 8000 accepts OpenAI-style function `tools`. A request
-with `tools` or `tool_choice` goes, with its whole conversation, to OVMS, which renders the tools with the model's
-chat template and returns the model's calls in `message.tool_calls`; SC never runs a tool. It is tested only with
+with `tools` or `tool_choice`, or with tool calls or tool results in its messages, goes with its whole conversation
+to OVMS, which renders the tools with the model's chat template and returns the model's calls in
+`message.tool_calls`; SC never runs a tool (other requests use the last user message only, as before). It is tested only with
 Qwen3.5-9B: the edu-agents agents need it, so set `vlm_name: Qwen/Qwen3.5-9B` with `provider: ovms`. Other models
 are served as OVMS serves them, untested. Compared with SC on Windows: `"enable_thinking": false` is passed to the
 chat template (as `chat_template_kwargs`), streaming is not supported with tools, `tool_choice: "required"` is not
 enforced, and calls are not checked against the tool's schema (no HTTP 502). The `in-process` provider answers
-requests with tools with HTTP 400.
+requests with tools with HTTP 400. When SC provisions the OVMS model, it adds the tokenizer's end-of-turn token
+(`<|im_end|>`) to the model's `generation_config.json` if it is missing, as in the Qwen3.5-9B export, so replies
+stop at the end of the turn; models that already list it, such as Qwen3-VL-8B, are left as they are.
 
 ### C. Hugging Face Token (Optional)
 
