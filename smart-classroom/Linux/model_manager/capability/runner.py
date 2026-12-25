@@ -47,6 +47,10 @@ class CapabilityRunner:
             self._release_slot()
 
     def submit(self, *args, **kwargs) -> Any:
+        return self.run(self._fn, *args, **kwargs)
+
+    def run(self, fn: Callable, *args, **kwargs) -> Any:
+        """Call ``fn`` in one of this runner's slots (same queue and limits as ``submit``)."""
         with self._lock:
             if self._current_queue >= self._queue_max:
                 raise QueueFullError(f"Queue full ({self._queue_max})")
@@ -60,7 +64,7 @@ class CapabilityRunner:
 
         released = False
         try:
-            result = self._fn(*args, **kwargs)
+            result = fn(*args, **kwargs)
             if hasattr(result, "__next__") and hasattr(result, "__iter__"):
                 # Streaming callable: keep the slot held until the caller
                 # exhausts the iterator.

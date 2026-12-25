@@ -160,3 +160,27 @@ if __name__ == "__main__":
     for name in sorted(n for n in dir() if n.startswith("test_")):
         globals()[name]()
     print("ALL TESTS PASSED")
+
+def test_run_shares_the_slot_and_queue_with_submit():
+    release = threading.Event()
+    in_call = threading.Event()
+
+    def work():
+        in_call.set()
+        release.wait(2.0)
+        return "ok"
+
+    runner = CapabilityRunner(work, max_concurrency=1, queue_max=1)
+    t = threading.Thread(target=runner.submit)
+    t.start()
+    in_call.wait(1.0)
+    try:
+        try:
+            runner.run(lambda: "other")
+            assert False, "expected QueueFullError"
+        except QueueFullError:
+            pass
+    finally:
+        release.set()
+        t.join(2.0)
+    assert runner.run(lambda x: x * 2, 21) == 42

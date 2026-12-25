@@ -61,6 +61,15 @@ text_gen:
   max_new_tokens: 5120
 ```
 
+**Tool calling.** `POST /v1/chat/completions` on port 8000 accepts OpenAI-style function `tools`. A request
+with `tools` or `tool_choice` goes, with its whole conversation, to OVMS, which renders the tools with the model's
+chat template and returns the model's calls in `message.tool_calls`; SC never runs a tool. It is tested only with
+Qwen3.5-9B: the edu-agents agents need it, so set `vlm_name: Qwen/Qwen3.5-9B` with `provider: ovms`. Other models
+are served as OVMS serves them, untested. Compared with SC on Windows: `"enable_thinking": false` is passed to the
+chat template (as `chat_template_kwargs`), streaming is not supported with tools, `tool_choice: "required"` is not
+enforced, and calls are not checked against the tool's schema (no HTTP 502). The `in-process` provider answers
+requests with tools with HTTP 400.
+
 ### C. Hugging Face Token (Optional)
 
 Speaker diarization (pyannote) and gated models need a Hugging Face token. Request access to the [Pyannote Speaker Diarization Community v1](https://huggingface.co/pyannote/speaker-diarization-community-1) model, create a Read token at [Hugging Face Access Tokens](https://huggingface.co/settings/tokens), then:

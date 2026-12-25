@@ -14,6 +14,10 @@ except ImportError:
     from model_manager.capability import CapabilityState
 
 
+class ToolsUnsupportedError(Exception):
+    """The configured text_gen provider cannot serve a request with tools."""
+
+
 _TEXT_GEN_MAX_CONCURRENCY = 1  
 _TEXT_GEN_QUEUE_MAX = 8        
 
@@ -62,6 +66,17 @@ class TextGenHandler:
             enable_thinking=enable_thinking,
             json_schema=json_schema,
         )
+
+    def chat_completion(self, request: dict) -> dict:
+        """Forward an OpenAI chat request with tools to OVMS, in the same slot as ``generate``."""
+        provider = self._resolve_provider()
+        if provider != "ovms":
+            raise ToolsUnsupportedError(
+                "tool calling on SC Linux needs models.text_gen.provider: ovms "
+                f"(configured: {provider})"
+            )
+        runner = self._get_runner()
+        return runner.run(self._vlm.chat_completion, request)
 
     def load(self) -> None:
         self._get_runner()
