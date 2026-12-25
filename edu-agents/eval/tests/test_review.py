@@ -11,8 +11,9 @@ import pytest
 import review as R
 from common import read_json, write_json
 
-GOOD = {"answerable": {"pass": True, "why": "s0006 says it"}, "lesson_content": {"pass": True, "why": "lesson"},
-        "type_difficulty": {"pass": False, "why": "two options are right"}, "not_duplicate": {"pass": True, "why": "-"}}
+GOOD = {"taught": {"pass": True, "why": "s0006 teaches it"}, "key_correct": {"pass": True, "why": "B is right"},
+        "lesson_content": {"pass": True, "why": "lesson"}, "type_difficulty": {"pass": False, "why": "two options are right"},
+        "not_duplicate": {"pass": True, "why": "-"}}
 
 
 def results_from(run46: Path, copies: int = 1) -> Path:
@@ -32,6 +33,7 @@ def test_prompt_holds_only_what_the_spec_allows(run46: Path) -> None:
     others = [{**o, "stem": f"OTHER-{o['slot_id']}"} for o in qs[1:]]
     p = R.build_prompt(q, segs, others)
     assert p.startswith(R.rubric())
+    assert all(f'"{c}": {{"pass"' in R.rubric() for c in R.CRITERIA) and "answerable" not in R.rubric()
     assert "Q1-STEM" in p and '"answer_key": "B"' in p
     assert "type: single_choice, difficulty: basic" in p
     assert "[00:18-00:20] unknown: segment s0005 placeholder" in p
@@ -57,10 +59,13 @@ def test_prompt_hash_covers_system_prompt_rubric_and_layout(monkeypatch: pytest.
 def test_parse_rating(text: str) -> None:
     out = R.parse_rating(text)
     assert out["type_difficulty"] == {"pass": False, "why": "two options are right"}
-    assert [out[c]["pass"] for c in R.CRITERIA] == [True, True, False, True]
+    assert [out[c]["pass"] for c in R.CRITERIA] == [True, True, True, False, True]
 
 
-@pytest.mark.parametrize("text", ["no json", json.dumps({**GOOD, "answerable": "yes"}),
+@pytest.mark.parametrize("text", ["no json", json.dumps({**GOOD, "taught": "yes"}),
+                                  json.dumps({k: v for k, v in GOOD.items() if k != "key_correct"}),
+                                  json.dumps({**{k: v for k, v in GOOD.items() if k not in ("taught", "key_correct")},
+                                              "answerable": {"pass": True}}),
                                   json.dumps({k: v for k, v in GOOD.items() if k != "not_duplicate"}),
                                   json.dumps({**GOOD, "lesson_content": {"pass": "maybe"}})])
 def test_parse_rating_rejects(text: str) -> None:

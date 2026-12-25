@@ -33,7 +33,7 @@ from typing import Any
 
 from common import EVAL_DIR, read_json, write_json
 
-CRITERIA = ("answerable", "lesson_content", "type_difficulty", "not_duplicate")
+CRITERIA = ("taught", "key_correct", "lesson_content", "type_difficulty", "not_duplicate")
 SYSTEM = "You are a strict, fair reviewer of homework questions. Reply exactly in the format asked for."
 AUDIT_SHARE, AUDIT_MIN = 0.10, 2
 DEFAULT_MODEL = "opus"
@@ -78,7 +78,7 @@ def build_prompt(q: dict[str, Any], segments: dict[str, dict[str, Any]], others:
 
 
 def parse_rating(text: str) -> dict[str, dict[str, Any]]:
-    """The four verdicts from the reviewer's reply; ValueError if any is missing or not pass/fail."""
+    """The verdicts on CRITERIA from the reviewer's reply; ValueError if any is missing or not pass/fail."""
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
         raise ValueError("no JSON in the reply")

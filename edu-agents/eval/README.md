@@ -86,8 +86,10 @@ edu-agents version, SC's health, the model, the platform, and whether edu-agents
 empty folder, on a pinned model (`--model opus`; without user settings the CLI's default model differs). It sees
 only `rubric.md`, the question with its key, the text of the segments the question cites, the requested type and
 difficulty, and the other questions of the draft (for duplicates), never the writer's or the critic's prompts or
-other outputs. It answers pass or fail with one line each: answerable from the cited segments; about lesson
-content, not class routine; matches the requested type and difficulty; not a duplicate. Each rating records the
+other outputs. It answers pass or fail with one line each: `taught` (the knowledge point the question tests is
+taught in the cited segments), `key_correct` (the key is correct by subject knowledge and does not contradict the
+class; the answer need not be in the segments, as for edu-agents' critic), `lesson_content` (not class routine),
+`type_difficulty` (matches the requested type and difficulty) and `not_duplicate`. Each rating records the
 `--model` asked for, the model that answered and the SHA-256 of the reviewer prompt (system prompt, rubric and
 layout); a rating made with another prompt or another `--model` is made again, `--again` rates all again. The
 exit code is 1 while a question is unrated (a reply that stayed unreadable after one retry, or a reviewer run that
@@ -103,8 +105,13 @@ rated again, an earlier `audit.yaml` is not counted. Unknown questions or criter
 ```yaml
 sample: "3f2a9c81d07e"
 disagree:
-  - {question: chemistry/q02, criteria: [answerable], note: the answer is in the next segment}
+  - {question: chemistry/q02, criteria: [taught], note: the point is taught in s0123, which it cites}
 ```
+
+Results rated with an earlier rubric (before 2026-12-25: `answerable` instead of `taught` and `key_correct`) stay
+readable: the report and the audit use the criteria the counted ratings carry, and a comparison of two runs rated
+with different prompts says so. `review.py` rates such a run again with the current rubric, because the prompt hash
+changed.
 
 `report.py <A> <B>` puts two runs side by side per recording (tuning A/B) and writes `compare.md` into `<A>`.
 
