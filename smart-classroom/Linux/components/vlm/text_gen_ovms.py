@@ -50,6 +50,15 @@ _DEFAULT_API_PATH = "/v3/chat/completions"
 _RETRYABLE_STATUS_CODES = {429, 503}
 
 
+class OvmsRequestRejected(Exception):
+    """OVMS refused the request itself (4xx): the client's error, passed back as is, never retried."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
 def _map_ovms_error(exc: httpx.HTTPError, context: str) -> Exception:
     """Classify an OVMS HTTP failure into an exception ``CapabilityRunner``
     (``model_manager/capability/runner.py``) already knows how to handle,
@@ -83,6 +92,18 @@ def _map_ovms_error(exc: httpx.HTTPError, context: str) -> Exception:
     if isinstance(exc, (httpx.ConnectError, httpx.NetworkError)):
         return OomError(f"{context} could not reach OVMS: {exc}")
     return RuntimeError(f"{context} failed: {exc}")
+
+
+def _error_message(resp: httpx.Response) -> str:
+    """OVMS's error text, whether it sends ``{"error": "..."}``, an OpenAI error object or plain text."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return resp.text[:500]
+    err = body.get("error") if isinstance(body, dict) else None
+    if isinstance(err, dict):
+        err = err.get("message")
+    return str(err if err else body)[:500]
 
 
 def _tensor_to_data_url(tensor) -> str:
@@ -276,13 +297,38 @@ class TextGenOVMS:
             messages, images, stream, max_new_tokens, temperature, json_schema
         )
         url = f"{self._endpoint}{self._api_path}"
-        headers = {"Content-Type": "application/json"}
-        if self._auth_token:
-            headers["Authorization"] = f"Bearer {self._auth_token}"
+        headers = self._headers()
 
         if stream:
             return self._generate_stream(url, headers, payload)
         return self._generate_once(url, headers, payload)
+
+    def chat_completion(self, request: dict) -> dict:
+        """Send an OpenAI chat request (whole conversation, tools included) to OVMS; return its reply."""
+        # OVMS renders the tools with the model's template and parses the calls into tool_calls with
+        # the tool parser it detects from that template (qwen3coder for Qwen3.5).
+        payload = {**request, "model": self._model_name, "stream": False}
+        if "max_tokens" not in payload and "max_completion_tokens" not in payload:
+            payload["max_tokens"] = self._max_new_tokens
+        try:
+            resp = self._client.post(
+                f"{self._endpoint}{self._api_path}", headers=self._headers(), json=payload
+            )
+        except httpx.HTTPError as exc:
+            raise _map_ovms_error(exc, "OVMS request") from exc
+        if 400 <= resp.status_code < 500 and resp.status_code not in _RETRYABLE_STATUS_CODES:
+            raise OvmsRequestRejected(resp.status_code, _error_message(resp))
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise _map_ovms_error(exc, "OVMS request") from exc
+        return resp.json()
+
+    def _headers(self) -> dict:
+        headers = {"Content-Type": "application/json"}
+        if self._auth_token:
+            headers["Authorization"] = f"Bearer {self._auth_token}"
+        return headers
 
     def _build_payload(
         self,

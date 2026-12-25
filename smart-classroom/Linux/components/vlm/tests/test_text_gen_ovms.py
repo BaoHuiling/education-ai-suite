@@ -201,3 +201,86 @@ def test_check_ready_reports_ready_when_ovms_responds_200(monkeypatch):
 
     assert status["reachable"] is True
     assert status["ready"] is True
+
+
+# --------------------------------------------------------------------------
+# chat_completion: OpenAI requests with tools, forwarded as they are
+# --------------------------------------------------------------------------
+
+_TOOL_REPLY = {
+    "object": "chat.completion",
+    "model": "Qwen/Qwen3.5-9B",
+    "choices": [{
+        "index": 0,
+        "finish_reason": "tool_calls",
+        "message": {"role": "assistant", "content": "", "tool_calls": [{
+            "id": "F7NOcA7Zl", "type": "function",
+            "function": {"name": "ping", "arguments": "{}"}}]},
+    }],
+    "usage": {"prompt_tokens": 258, "completion_tokens": 16, "total_tokens": 274},
+}
+
+
+def test_chat_completion_forwards_request_and_returns_ovms_reply(monkeypatch):
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_TOOL_REPLY)
+
+    backend = _make_backend(monkeypatch, httpx.MockTransport(handler))
+    request = {
+        "messages": [{"role": "user", "content": "Call the ping tool."}],
+        "tools": [{"type": "function", "function": {"name": "ping", "parameters": {"type": "object"}}}],
+        "tool_choice": "required",
+        "chat_template_kwargs": {"enable_thinking": False},
+        "model": "client-name",
+    }
+    reply = backend.chat_completion(request)
+
+    assert reply == _TOOL_REPLY
+    assert captured["url"] == "http://ovms.test:9000/v3/chat/completions"
+    body = captured["body"]
+    assert body["model"] == "Qwen/Qwen3-VL-8B-Instruct"
+    assert body["stream"] is False
+    assert body["max_tokens"] == 128
+    for key in ("messages", "tools", "tool_choice", "chat_template_kwargs"):
+        assert body[key] == request[key]
+
+
+def test_chat_completion_keeps_the_client_token_limit(monkeypatch):
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_TOOL_REPLY)
+
+    backend = _make_backend(monkeypatch, httpx.MockTransport(handler))
+    backend.chat_completion({"messages": [{"role": "user", "content": "x"}], "max_completion_tokens": 900})
+
+    assert captured["body"]["max_completion_tokens"] == 900
+    assert "max_tokens" not in captured["body"]
+
+
+def test_chat_completion_passes_ovms_4xx_back_without_retry_semantics(monkeypatch):
+    from components.vlm.text_gen_ovms import OvmsRequestRejected
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "tool_choice should be either 'none' or 'auto' or 'required'"})
+
+    backend = _make_backend(monkeypatch, httpx.MockTransport(handler))
+    with pytest.raises(OvmsRequestRejected) as info:
+        backend.chat_completion({"messages": [{"role": "user", "content": "x"}], "tool_choice": "any"})
+
+    assert info.value.status == 400
+    assert "tool_choice should be" in info.value.message
+    # Not a RuntimeError: CapabilityRunner would turn that into a retryable 503.
+    assert not isinstance(info.value, RuntimeError)
+
+
+@pytest.mark.parametrize("status,expected", [(503, OomError), (500, RuntimeError)])
+def test_chat_completion_maps_server_errors_like_generate(monkeypatch, status, expected):
+    backend = _make_backend(monkeypatch, httpx.MockTransport(lambda r: httpx.Response(status, text="busy")))
+    with pytest.raises(expected):
+        backend.chat_completion({"messages": [{"role": "user", "content": "x"}]})
