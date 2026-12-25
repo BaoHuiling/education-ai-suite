@@ -3,7 +3,8 @@
 # Evaluation harness
 
 Runs the evaluation set (three class recordings) through edu-agents and writes one results file per run: the
-measurements per mission. Every M2 change to the homework agent is judged by comparing two such files.
+measurements per mission and a rating of every question by an independent Claude reviewer. Every M2 change to the
+homework agent is judged by comparing two such files.
 
 | File | What it does |
 |---|---|
@@ -12,6 +13,8 @@ measurements per mission. Every M2 change to the homework agent is judged by com
 | `run.py` | one homework mission per recording against a running edu-agents: follows it to the draft, approves, exports, saves everything, writes `results.json` |
 | `capture.py` | the recording proxy `run.py` runs for edu-agents' model calls |
 | `measure.py` | the measurements of one mission from its saved files; `python eval/measure.py <results folder>` re-measures a run |
+| `review.py`, `rubric.md` | rates every question with a separate `claude -p` run per question, and draws the audit sample |
+| `report.py` | the Markdown report of a run, or two runs side by side |
 | `edu-agents.yaml` | edu-agents settings for a run: classes through SC's sessions API, model calls through the proxy |
 | `tests/` | offline tests (no SC, no network): `pytest eval/tests`. `tests/make_fixture.py` turns a saved mission into a fixture without class content |
 
@@ -70,6 +73,39 @@ edu-agents version, SC's health, the model, the platform, and whether edu-agents
    taken, start edu-agents with `--port <port>` and give `run.py --api http://127.0.0.1:<port>`. With
    `run.py --no-capture` there is no proxy: edu-agents then needs settings without the `llm` block of
    `edu-agents.yaml`, and the JSON repairs are not counted.
+5. Rating and report (needs the `claude` CLI, logged in; `CLAUDE_BIN` if it is not on `PATH`):
+
+   ```bash
+   .venv/Scripts/python eval/review.py <results folder>
+   .venv/Scripts/python eval/report.py <results folder>
+   ```
+
+## Rating, report and audit
+
+`review.py` starts one headless `claude -p` run per question, without tools, user settings or MCP servers, in an
+empty folder, on a pinned model (`--model opus`; without user settings the CLI's default model differs). It sees
+only `rubric.md`, the question with its key, the text of the segments the question cites, the requested type and
+difficulty, and the other questions of the draft (for duplicates), never the writer's or the critic's prompts or
+other outputs. It answers pass or fail with one line each: answerable from the cited segments; about lesson
+content, not class routine; matches the requested type and difficulty; not a duplicate. Each rating records the
+reviewer model and the SHA-256 of the reviewer prompt (system prompt, rubric and layout); a rating made with
+another prompt is made again, `--again` rates all again. The exit code is 1 while a question is unrated (a reply
+that stayed unreadable after one retry, or a reviewer run that failed): run it again.
+
+Once every question is rated it draws the audit sample: 10 % of the questions, at least 2, with a seed recorded in
+`results.json`. `report.py` lists the sample with the cited segments, the other questions and the reviewer's
+verdicts. Write the verdicts you disagree with into `audit.yaml` beside `results.json`, with the sample id the
+report prints (unlisted criteria count as agreed; `disagree: []` if you agree with all), and run `report.py` again
+for the agreement rate. The id covers the sampled questions and their pass/fail verdicts: after the questions are
+rated again, an earlier `audit.yaml` is not counted. Unknown questions or criteria are listed.
+
+```yaml
+sample: "3f2a9c81d07e"
+disagree:
+  - {question: chemistry/q02, criteria: [answerable], note: the answer is in the next segment}
+```
+
+`report.py <A> <B>` puts two runs side by side per recording (tuning A/B) and writes `compare.md` into `<A>`.
 
 ## Run on the PTL box
 
@@ -95,6 +131,6 @@ The scripts copied between the run folders of M1:
 | `proxy.py` (record model calls) | `capture.py`, run by `run.py` |
 | `batch_summary.py` (one row per mission) | `measure.py`, `results.json` |
 | `timeline.py`, `critic_stats.py` (calls, phases, critic verdicts) | `measure.py` for the counts; the step-by-step view stays a debugging tool |
-| `show.py` (print the draft) | the questions in `results.json` |
+| `show.py` (print the draft) | the questions in `results.json`, the audit sample in `report.py` |
 
 `replay.py`, `checks.py` and the `probe_*.py` scripts are debugging tools and stay out of the harness.
