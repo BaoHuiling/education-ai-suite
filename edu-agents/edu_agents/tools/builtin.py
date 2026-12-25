@@ -429,12 +429,15 @@ def check_item(item: dict[str, Any]) -> list[str]:
     return problems
 
 
+# "the material" alone is subject wording in physics and chemistry; only phrases that cite it as a source count.
+_MATERIAL_REF = (r"\b(?:(?:mentioned|described|discussed|presented|stated|given|shown) in|according to) "
+                 r"the (?:provided |given |class )?materials?\b")
 # Words that point at the writer's background material rather than at the subject; plain "evidence" is left out
 # because science explanations use it.
 _SOURCE_TALK = re.compile(r"\bBACKGROUND\b|\bEVIDENCE\b|(?i:\btranscripts?\b|\bbackground (?:material|text)s?\b|"
-                          r"\bthe (?:talk|lecture|speaker|lecturer|presenter)\b)|转写|课堂片段|讲座|演讲者|主讲人")
+                          rf"\bthe (?:talk|lecture|speaker|lecturer|presenter)\b|{_MATERIAL_REF})|转写|课堂片段|讲座|演讲者|主讲人")
 # The same in a stem: a question about the lecture or its speaker tests what happened, not the knowledge point.
-_CLASS_TALK = re.compile(r"(?i:\bthe (?:talk|lecture|speaker|lecturer|presenter)\b)|讲座|演讲者|主讲人")
+_CLASS_TALK = re.compile(rf"(?i:\bthe (?:talk|lecture|speaker|lecturer|presenter)\b|{_MATERIAL_REF})|讲座|演讲者|主讲人")
 
 
 def _leaked_ids(item: dict[str, Any]) -> list[str]:

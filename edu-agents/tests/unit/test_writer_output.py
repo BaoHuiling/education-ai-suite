@@ -110,3 +110,18 @@ def test_a_question_about_the_lecture_itself_is_flagged() -> None:
                                 "point, not about the lecture or the speaker"]
     item["stem"] = "Which material is used in solid oxide fuel cells?"
     assert check_item(item) == []
+
+
+def test_a_reference_to_the_material_as_a_source_is_flagged() -> None:
+    item = {"slot_id": "q1", "type": "short_answer", "options": [], "evidence": ["s0012"],
+            "stem": "Beyond DNA and proteins, what structures mentioned in the material demonstrate chirality in nature?",
+            "answer": "Beetle shells.", "explanation": ""}
+    assert check_item(item) == ['the question refers to the class itself ("mentioned in the material"); ask about the '
+                                "knowledge point, not about the lecture or the speaker"]
+    item["stem"] = "Which natural structures are chiral?"
+    item["explanation"] = "According to the provided material, beetle shells twist light."
+    assert check_item(item)[0].startswith(
+        'the explanation refers to the class material ("According to the provided material")')
+    item["stem"] = "Why does the stress in the material rise when it is cooled?"
+    item["explanation"] = "The material contracts; the plane of polarization rotates in the material."
+    assert check_item(item) == []
